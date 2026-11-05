@@ -6,14 +6,14 @@ Each project aims to be **deployed, evaluated and documented**: a live demo, mea
 
 **Priority track:** Projects 1, 2 and 3 together cover governance, security and edge AI.
 
-| # | Project | Focus | Status |
-|---|---------|-------|--------|
-| 1 | [EU AI Act Compliance Agent](#1-eu-ai-act-compliance-agent) | Agents · RAG · Governance | Planned |
-| 2 | [LLM Red-Teaming & Guardrail Framework](#2-llm-red-teaming--guardrail-framework) | AI Security · Evaluation | Planned |
-| 3 | [On-Device Vision-Language Model](#3-on-device-vision-language-model) | Edge AI · Quantization | Planned |
-| 4 | [Agentic RAG with Built-in Evaluation](#4-agentic-rag-with-built-in-evaluation) | RAG · Knowledge Graphs · LLMOps | Planned |
-| 5 | [Fine-Tune & Align a Small Model End to End](#5-fine-tune--align-a-small-model-end-to-end) | SFT · DPO · Evaluation | Planned |
-| 6 | [MCP-Based Agent Platform](#6-mcp-based-agent-platform) | MCP · Orchestration · Observability | Planned |
+| # | Project | Focus | Folder | Status |
+|---|---------|-------|--------|--------|
+| 1 | [EU AI Act Compliance Agent](#1-eu-ai-act-compliance-agent) | Agents · RAG · Governance | [`01-eu-ai-act-compliance-agent/`](01-eu-ai-act-compliance-agent/) | Planned |
+| 2 | [LLM Red-Teaming & Guardrail Framework](#2-llm-red-teaming--guardrail-framework) | AI Security · Evaluation | [`02-llm-red-teaming-guardrails/`](02-llm-red-teaming-guardrails/) | Planned |
+| 3 | [On-Device Vision-Language Model](#3-on-device-vision-language-model) | Edge AI · Quantization | [`03-on-device-vlm/`](03-on-device-vlm/) | Planned |
+| 4 | [Agentic RAG with Built-in Evaluation](#4-agentic-rag-with-built-in-evaluation) | RAG · Knowledge Graphs · LLMOps | [`04-agentic-rag-evaluation/`](04-agentic-rag-evaluation/) | Planned |
+| 5 | [Fine-Tune & Align a Small Model End to End](#5-fine-tune--align-a-small-model-end-to-end) | SFT · DPO · Evaluation | [`05-finetune-align-small-model/`](05-finetune-align-small-model/) | Planned |
+| 6 | [MCP-Based Agent Platform](#6-mcp-based-agent-platform) | MCP · Orchestration · Observability | [`06-mcp-agent-platform/`](06-mcp-agent-platform/) | Planned |
 
 ---
 
@@ -28,6 +28,8 @@ A multi-agent system that takes an AI system's description and documentation, cl
 
 **Why it matters:** Directly relevant to European employers, and few engineers can build it credibly.
 
+📁 Architecture outline and plan: [`01-eu-ai-act-compliance-agent/`](01-eu-ai-act-compliance-agent/README.md)
+
 ---
 
 ## 2. LLM Red-Teaming & Guardrail Framework
@@ -40,6 +42,8 @@ Automated generation of attacks against an agent application (prompt injection, 
 - CI integration so every change is re-tested
 
 **Why it matters:** AI security is a hiring gap. This connects application-security practice to GenAI systems.
+
+📁 Architecture outline and plan: [`02-llm-red-teaming-guardrails/`](02-llm-red-teaming-guardrails/README.md)
 
 ---
 
@@ -54,6 +58,8 @@ Quantize and deploy a small VLM (Qwen-VL / SmolVLM class) on a Jetson or Raspber
 
 **Why it matters:** Few GenAI candidates can show real edge deployment. Builds on prior production Edge AI work.
 
+📁 Architecture outline and plan: [`03-on-device-vlm/`](03-on-device-vlm/README.md)
+
 ---
 
 ## 4. Agentic RAG with Built-in Evaluation
@@ -66,6 +72,8 @@ Hybrid search plus a Neo4j knowledge graph over a messy real-world corpus (EU re
 - Tracing with Langfuse; cost and latency per query
 
 **Why it matters:** Most RAG demos skip evaluation. Measured quality signals seniority.
+
+📁 Architecture outline and plan: [`04-agentic-rag-evaluation/`](04-agentic-rag-evaluation/README.md)
 
 ---
 
@@ -80,6 +88,8 @@ Pick a domain task, generate synthetic data, then run SFT, then DPO, then evalua
 
 **Why it matters:** Shows an understanding of training and alignment, not only API usage.
 
+📁 Architecture outline and plan: [`05-finetune-align-small-model/`](05-finetune-align-small-model/README.md)
+
 ---
 
 ## 6. MCP-Based Agent Platform
@@ -92,6 +102,8 @@ MCP servers for a few real tools, plus an orchestrator agent with permissions, a
 - Audit logging, observability and budget controls
 
 **Why it matters:** Current technology, and the production concerns (auth, observability) show engineering maturity.
+
+📁 Architecture outline and plan: [`06-mcp-agent-platform/`](06-mcp-agent-platform/README.md)
 
 ---
 
