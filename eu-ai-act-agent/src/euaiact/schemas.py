@@ -8,16 +8,18 @@ DISCLAIMER = (
     "and is not legal advice."
 )
 
+# Verbatim from Annex IV of Regulation (EU) 2024/1689 (points 1-9); trailing
+# ":" / ";" / "." punctuation dropped. Point 3 is its lead-in clause only.
 ANNEX_IV_HEADINGS: list[str] = [
-    "General description of the AI system",
-    "Detailed description of the elements of the AI system and of the process for its development",
-    "Detailed information about the monitoring, functioning and control of the AI system",
-    "Description of the appropriateness of the performance metrics for the specific AI system",
-    "Detailed description of the risk management system in accordance with Article 9",
-    "Description of relevant changes made by the provider to the system through its lifecycle",
-    "List of the harmonised standards applied in full or in part",
-    "Copy of the EU declaration of conformity",
-    "Detailed description of the system in place to evaluate the AI system performance in the post-market phase",
+    "A general description of the AI system including",
+    "A detailed description of the elements of the AI system and of the process for its development, including",
+    "Detailed information about the monitoring, functioning and control of the AI system, in particular with regard to",
+    "A description of the appropriateness of the performance metrics for the specific AI system",
+    "A detailed description of the risk management system in accordance with Article 9",
+    "A description of relevant changes made by the provider to the system through its lifecycle",
+    "A list of the harmonised standards applied in full or in part the references of which have been published in the Official Journal of the European Union ; where no such harmonised standards have been applied, a detailed description of the solutions adopted to meet the requirements set out in Chapter III, Section 2, including a list of other relevant standards and technical specifications applied",
+    "A copy of the EU declaration of conformity referred to in Article 47",
+    "A detailed description of the system in place to evaluate the AI system performance in the post-market phase in accordance with Article 72, including the post-market monitoring plan referred to in Article 72(3)",
 ]
 
 _RANKS = {"unacceptable": 3, "high": 2, "limited": 1, "minimal": 0}

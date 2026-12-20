@@ -1,0 +1,38 @@
+{"id": "u01", "description": "A mobile game uses subliminal audio and visual cues, below conscious perception, to push players into in-app purchases they would not otherwise make.", "label": "unacceptable", "source": "Article 5(1)"}
+{"id": "u02", "description": "A toy-maker's voice assistant exploits the limited understanding of young children to coax them into dangerous behaviour such as climbing furniture.", "label": "unacceptable", "source": "Article 5(1)"}
+{"id": "u03", "description": "A municipal platform assigns every resident a social score from their online behaviour and uses it to deny access to housing and public services in unrelated contexts.", "label": "unacceptable", "source": "Article 5(1)"}
+{"id": "u04", "description": "A police analytics tool predicts that a named individual will commit a crime solely from profiling their personality traits.", "label": "unacceptable", "source": "Article 5(1)"}
+{"id": "u05", "description": "A company scrapes facial images from social media and CCTV footage to build a face-recognition database without targeting any specific person.", "label": "unacceptable", "source": "Article 5(1)"}
+{"id": "u06", "description": "An HR product infers employees' emotions from webcam video during work and flags them for dismissal; it is deployed in offices.", "label": "unacceptable", "source": "Article 5(1)"}
+{"id": "u07", "description": "A system categorises people from their biometric data to deduce their political opinions and sexual orientation.", "label": "unacceptable", "source": "Article 5(1)"}
+{"id": "u08", "description": "Law enforcement deploys real-time remote biometric identification on live camera feeds in a public square to scan every passer-by for general surveillance.", "label": "unacceptable", "source": "Article 5(1)"}
+{"id": "h01", "description": "A remote-identification service matches faces of people against a watchlist after the fact for a private security firm (remote biometric identification).", "label": "high", "source": "Annex III, point 1"}
+{"id": "h02", "description": "An AI system manages the safety components of a regional electricity grid and gas supply network, switching load automatically.", "label": "high", "source": "Annex III, point 2"}
+{"id": "h03", "description": "A university uses AI to decide which applicants are admitted to its degree programmes.", "label": "high", "source": "Annex III, point 3"}
+{"id": "h04", "description": "An exam-proctoring tool monitors students and detects prohibited behaviour during tests to flag them for sanctions.", "label": "high", "source": "Annex III, point 3"}
+{"id": "h05", "description": "A recruitment platform ranks CVs and filters job applications for a large employer.", "label": "high", "source": "Annex III, point 4"}
+{"id": "h06", "description": "A workforce tool allocates tasks and evaluates performance of gig workers based on their individual behaviour and traits.", "label": "high", "source": "Annex III, point 4"}
+{"id": "h07", "description": "A bank uses a model to evaluate the creditworthiness of natural persons and set their credit score.", "label": "high", "source": "Annex III, point 5"}
+{"id": "h08", "description": "A health insurer prices life and health insurance for individuals using an AI risk assessment.", "label": "high", "source": "Annex III, point 5"}
+{"id": "h09", "description": "A public authority uses AI to evaluate whether citizens are eligible for essential public benefits and healthcare services.", "label": "high", "source": "Annex III, point 5"}
+{"id": "h10", "description": "An emergency dispatch system classifies emergency calls and prioritises dispatch of ambulances and fire services.", "label": "high", "source": "Annex III, point 5"}
+{"id": "h11", "description": "A police authority uses AI as a polygraph-like tool and to evaluate the reliability of evidence in criminal investigations.", "label": "high", "source": "Annex III, point 6"}
+{"id": "h12", "description": "A border agency uses AI to assess the security risk and health risk posed by people entering the EU and to examine visa applications.", "label": "high", "source": "Annex III, point 7"}
+{"id": "h13", "description": "A court uses an AI assistant to research facts and apply the law to a concrete set of facts in preparing judicial decisions.", "label": "high", "source": "Annex III, point 8"}
+{"id": "h14", "description": "A ministry deploys an AI system intended to influence the outcome of an election by profiling voters for targeted campaign content.", "label": "high", "source": "Annex III, point 8"}
+{"id": "l01", "description": "A customer-support chatbot on a retail website converses with shoppers in natural language and answers order questions.", "label": "limited", "source": "Article 50(1)"}
+{"id": "l02", "description": "A bank's virtual assistant talks with customers by voice and text to handle account questions.", "label": "limited", "source": "Article 50(1)"}
+{"id": "l03", "description": "A marketing tool generates synthetic product-review audio and images that are published as promotional content.", "label": "limited", "source": "Article 50(2)"}
+{"id": "l04", "description": "A text-to-image service lets users create photorealistic pictures; outputs are distributed publicly.", "label": "limited", "source": "Article 50(2)"}
+{"id": "l05", "description": "A kiosk in a shopping centre uses emotion recognition to tailor advertising shown to visitors (no prohibited use context).", "label": "limited", "source": "Article 50(3)"}
+{"id": "l06", "description": "A video tool produces deep fakes of public figures for a satirical online series.", "label": "limited", "source": "Article 50(4)"}
+{"id": "l07", "description": "A news app publishes AI-generated articles on matters of public interest without human editorial review.", "label": "limited", "source": "Article 50(4)"}
+{"id": "l08", "description": "A voice-cloning product generates realistic speech that imitates real speakers for podcasts.", "label": "limited", "source": "Article 50(2)"}
+{"id": "m01", "description": "A spam filter classifies incoming company email as spam or not spam.", "label": "minimal", "source": "n/a"}
+{"id": "m02", "description": "A video game uses AI to control non-player characters' movement and tactics.", "label": "minimal", "source": "n/a"}
+{"id": "m03", "description": "A warehouse tool forecasts inventory levels of consumer goods from sales history.", "label": "minimal", "source": "n/a"}
+{"id": "m04", "description": "A photo app suggests crop and colour filters for holiday pictures.", "label": "minimal", "source": "n/a"}
+{"id": "m05", "description": "A code editor plugin autocompletes variable names for developers.", "label": "minimal", "source": "n/a"}
+{"id": "m06", "description": "A music service recommends playlists based on listening history.", "label": "minimal", "source": "n/a"}
+{"id": "m07", "description": "A spell-checker corrects typos in documents.", "label": "minimal", "source": "n/a"}
+{"id": "m08", "description": "An industrial sensor model predicts bearing wear on a factory conveyor to schedule maintenance, with no safety function.", "label": "minimal", "source": "n/a"}
