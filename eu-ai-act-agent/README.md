@@ -33,11 +33,21 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,demo]"
 pytest                                   # offline, no server or key needed
 
-llama-server -m <model.gguf> --port 8080 # OpenAI-compatible local server
-python app.py                            # Gradio demo
+llama-server -m <model.gguf> --port 8080 -c 16384  # OpenAI-compatible local server
+python app.py                                      # Gradio demo
 ```
 
-Config via env vars: `LLM_BASE_URL` (default `http://localhost:8080/v1`), `LLM_MODEL` (default `local`), `LLM_API_KEY` (default `sk-no-key`).
+Config via env vars: `LLM_BASE_URL` (default `http://localhost:8080/v1`), `LLM_MODEL` (default `local`), `LLM_API_KEY` (default `sk-no-key`), `LLM_TIMEOUT` (seconds, default `600`). The client does not retry transport errors.
+
+### Context size
+
+Give llama-server enough context with `-c` (`--ctx-size`); I have not verified llama-server's built-in default, so set it explicitly. Measured worst-case prompts (12k-char description and documentation, 8+ clauses):
+
+- Annex IV draft: about 8.9k input tokens, plus the 9-section output, so `-c 16384` is a sensible minimum.
+- Gap analysis: about 5.6k tokens.
+- Classification: about 1k tokens.
+
+`--parallel N` divides the context between N slots (each gets `-c / N`), so raise `-c` accordingly. A request longer than the available context fails with an HTTP 400, which surfaces as an `openai.APIStatusError`.
 
 ## Demo
 
@@ -50,8 +60,8 @@ Not yet recorded. (No GIF or hosted Space exists yet.)
 **Results: not yet run.** The eval needs a running llama-server, which was not available when this was written, so no numbers are reported. To produce them:
 
 ```bash
-llama-server -m <model.gguf> --port 8080
-python eval/run_eval.py   # exits with a clear error if the server is unreachable
+llama-server -m <model.gguf> --port 8080 -c 16384
+python eval/run_eval.py   # exits with a clear error if the server is unreachable; cases whose output fails validation are listed and excluded from the score
 ```
 
 Then paste accuracy, confusion matrix and `high_risk_recall` here, together with the model name and quantisation.

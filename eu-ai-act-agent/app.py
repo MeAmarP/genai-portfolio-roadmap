@@ -37,15 +37,15 @@ def analyse(description: str, documentation: str):
         {"configurable": {"thread_id": tid}},
     )
     cls, gaps = out["classification"], out["gaps"]
-    lines = [f"**Proposed tier:** {cls.tier.value}", "", cls.rationale, "", "**Gaps:**"]
-    lines += [f"- [{g.severity}] {g.requirement}: {g.finding}" for g in gaps.gaps] or ["- none"]
-    return tid, "\n".join(lines)
+    return tid, render_markdown(cls, gaps, None)
 
 
 def decide(thread_id: str, action: str, tier: str, note: str) -> str:
     """Resume the paused run with the reviewer's decision; return the final report."""
     if not thread_id:
         raise ValueError("Run the analysis first.")
+    if action == "edit" and not tier:
+        action = "approve"  # no tier selected: nothing to edit (same as graph.py)
     decision = ReviewDecision(
         action=action, tier=RiskTier(tier) if action == "edit" else None, note=note
     )

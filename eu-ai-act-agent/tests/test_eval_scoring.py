@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "eval"))
 
 from run_eval import score  # noqa: E402
+from euaiact.schemas import AnnexIVDraftIn  # noqa: E402
 
 from euaiact.schemas import Clause, RiskTier  # noqa: E402
 
@@ -57,3 +58,31 @@ def test_non_minimal_sources_exist_in_clauses():
     for c in _cases():
         if c["label"] != "minimal":
             assert c["source"] in refs, c["id"]
+
+
+def test_run_cases_records_llm_output_errors_and_scores_the_rest():
+    from run_eval import run_cases
+
+    from euaiact.graph import build_graph
+    from euaiact.llm import LlmOutputError
+    from euaiact.schemas import Classification, Clause, GapReport
+    from tests.fakes import FakeLlm, FakeRetriever
+
+    def classify(system, user):
+        if "bad" in user:
+            raise LlmOutputError("invalid twice")
+        return Classification(tier=RiskTier.HIGH, rationale="r", citations=["Annex III, point 4"])
+
+    llm = FakeLlm({Classification: classify, GapReport: GapReport(gaps=[])})
+    graph = build_graph(llm, FakeRetriever([Clause(ref="Annex III, point 4", text="Employment.")]))
+    cases = [
+        {"id": "a", "description": "cv screening", "label": "high"},
+        {"id": "b", "description": "bad case", "label": "limited"},
+        {"id": "c", "description": "worker tool", "label": "minimal"},
+    ]
+    preds, labels, errors = run_cases(graph, cases)
+    assert errors == ["b"]
+    assert preds == [RiskTier.HIGH, RiskTier.HIGH]
+    assert labels == [RiskTier.HIGH, RiskTier.MINIMAL]
+    # no draft was requested: only classify + gaps ran, never the Annex IV drafter
+    assert all(schema is not AnnexIVDraftIn for _, _, schema in llm.calls)

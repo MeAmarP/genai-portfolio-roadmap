@@ -10,7 +10,8 @@ import sys
 import uuid
 from pathlib import Path
 
-from euaiact.schemas import ReviewDecision, RiskTier
+from euaiact.llm import LlmOutputError
+from euaiact.schemas import RiskTier
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,9 +35,32 @@ def load_cases(path: Path = ROOT / "eval" / "cases.jsonl") -> list[dict]:
     return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
 
 
+def run_cases(graph, cases: list[dict]) -> tuple[list[RiskTier], list[RiskTier], list[str]]:
+    """Classify each case up to the review interrupt; return (preds, labels, errored ids).
+
+    A case whose LLM output fails validation (LlmOutputError) is recorded as an
+    error and skipped; API/transport errors propagate.
+    """
+    preds: list[RiskTier] = []
+    labels: list[RiskTier] = []
+    errors: list[str] = []
+    for c in cases:
+        cfg = {"configurable": {"thread_id": f"eval-{c['id']}-{uuid.uuid4().hex[:6]}"}}
+        try:
+            out = graph.invoke({"description": c["description"], "documentation": ""}, cfg)
+        except LlmOutputError as e:
+            errors.append(c["id"])
+            print(f"{c['id']}: ERROR {e}", file=sys.stderr)
+            continue
+        # the run is paused at the human-review interrupt; the classification is all we need
+        preds.append(out["classification"].tier)
+        labels.append(RiskTier(c["label"]))
+        print(f"{c['id']}: label={c['label']} pred={preds[-1].value}")
+    return preds, labels, errors
+
+
 def main() -> int:
     import openai
-    from langgraph.types import Command
 
     from euaiact.graph import build_graph
     from euaiact.llm import LocalLlm
@@ -57,15 +81,9 @@ def main() -> int:
         return 2
     graph = build_graph(llm, Retriever(clauses))
     cases = load_cases()
-    preds, labels = [], []
-    for c in cases:
-        cfg = {"configurable": {"thread_id": f"eval-{c['id']}-{uuid.uuid4().hex[:6]}"}}
-        out = graph.invoke({"description": c["description"], "documentation": ""}, cfg)
-        preds.append(out["classification"].tier)
-        labels.append(RiskTier(c["label"]))
-        # auto-approve to finish the run
-        graph.invoke(Command(resume=ReviewDecision(action="approve")), cfg)
-        print(f"{c['id']}: label={c['label']} pred={preds[-1].value}")
+    preds, labels, errors = run_cases(graph, cases)
+    if errors:
+        print(f"{len(errors)} case(s) errored and are excluded from the score: {', '.join(errors)}")
     result = score(preds, labels)
     print(json.dumps(result, indent=2))
     return 0
