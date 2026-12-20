@@ -17,8 +17,7 @@ Clauses:
 
 
 def _unacceptable_report(retriever: Retriever) -> GapReport:
-    found = retriever.search("prohibited AI practices Article 5", k=4)
-    citations = [c.ref for c in found if c.ref == "Article 5" or c.ref.startswith("Article 5(")]
+    citations = [c.ref for c in retriever.get(["Article 5(1)"])]
     gap = Gap(
         requirement="The system falls under a prohibited AI practice (Article 5) and may not be placed on the market or used.",
         finding="Prohibited practices cannot be remedied through documentation; the system must not be deployed.",

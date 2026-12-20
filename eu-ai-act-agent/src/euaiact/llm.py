@@ -15,6 +15,17 @@ class Llm(Protocol):
     def structured(self, system: str, user: str, schema: type[T]) -> T: ...
 
 
+def _timeout_from_env() -> float:
+    raw = os.environ.get("LLM_TIMEOUT", "600")
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"LLM_TIMEOUT must be a positive number of seconds, got {raw!r}") from None
+    if not value > 0:
+        raise ValueError(f"LLM_TIMEOUT must be a positive number of seconds, got {raw!r}")
+    return value
+
+
 class LocalLlm:
     """Llm backed by a local llama-server (OpenAI-compatible API)."""
 
@@ -29,6 +40,8 @@ class LocalLlm:
         self.client = client or OpenAI(
             base_url=base_url or os.environ.get("LLM_BASE_URL", "http://localhost:8080/v1"),
             api_key=api_key or os.environ.get("LLM_API_KEY", "sk-no-key"),
+            max_retries=0,  # transport errors must propagate, not be retried silently
+            timeout=_timeout_from_env(),
         )
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
@@ -41,7 +54,7 @@ class LocalLlm:
         APIStatusError, ...) propagate unchanged and are not retried.
         """
         last_error: ValidationError | None = None
-        for attempt in range(2):
+        for _ in range(2):
             content = user
             if last_error is not None:
                 content = (

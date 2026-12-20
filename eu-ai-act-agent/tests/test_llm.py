@@ -75,3 +75,31 @@ def test_api_errors_propagate_without_retry():
     with pytest.raises(openai.APIConnectionError):
         LocalLlm(client=client).structured("s", "u", Out)
     assert len(client.calls) == 1
+
+
+def test_response_format_shape_is_pinned():
+    client = StubClient(['{"answer": "ok"}'])
+    LocalLlm(client=client).structured("s", "u", Out)
+    assert client.calls[0]["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "Out", "schema": Out.model_json_schema()},
+    }
+
+
+def test_sdk_client_has_no_silent_retries_and_default_timeout(monkeypatch):
+    monkeypatch.delenv("LLM_TIMEOUT", raising=False)
+    llm = LocalLlm()
+    assert llm.client.max_retries == 0
+    assert llm.client.timeout == 600
+
+
+def test_timeout_env_var(monkeypatch):
+    monkeypatch.setenv("LLM_TIMEOUT", "12.5")
+    assert LocalLlm().client.timeout == 12.5
+
+
+@pytest.mark.parametrize("bad", ["abc", "0", "-3", ""])
+def test_invalid_timeout_env_var_raises(monkeypatch, bad):
+    monkeypatch.setenv("LLM_TIMEOUT", bad)
+    with pytest.raises(ValueError):
+        LocalLlm()

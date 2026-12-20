@@ -112,3 +112,21 @@ def test_render_without_draft_for_rejected_run():
     assert "high" in out and "Data governance" in out
     assert ANNEX_IV_HEADINGS[0] not in out
     assert "Annex IV" not in out
+
+
+def test_annex_iv_points_supplied_by_get_appear_in_prompt_and_survive():
+    class R(FakeRetriever):
+        def search(self, query, k=8):
+            return [Clause(ref="Article 11(1)", text="Technical documentation.")]
+
+    r = R([Clause(ref="Annex IV, point 3", text="Monitoring, functioning and control.")])
+    draft, llm = _draft([_sec(3, citations=["[Annex IV, point 3]", "Article 11(1)"])], retriever=r)
+    system = llm.calls[0][0]
+    assert "[Annex IV, point 3]" in system and "[Article 11(1)]" in system
+    assert system.count("[Article 11(1)]") == 1
+    assert draft.sections[2].citations == ["Annex IV, point 3", "Article 11(1)"]
+
+
+def test_clause_list_deduped_by_ref():
+    _, llm = _draft([_sec(1)])
+    assert llm.calls[0][0].count("[Annex IV, point 1]") == 1

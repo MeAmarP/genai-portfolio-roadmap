@@ -29,14 +29,14 @@ def test_minimal_tier_skips_llm():
 
 def test_unacceptable_tier_returns_single_high_gap():
     llm = _llm([])
-    art5 = [Clause(ref="Article 5(1), point (a)", text="Prohibited manipulation."),
+    art5 = [Clause(ref="Article 5(1)", text="Prohibited manipulation."),
             Clause(ref="Article 6(2)", text="other")]
     report = analyse_gaps("x", "", _cls(RiskTier.UNACCEPTABLE), llm, FakeRetriever(art5))
     assert len(report.gaps) == 1
     gap = report.gaps[0]
     assert gap.severity == "high"
     assert "prohibited" in gap.requirement.lower()
-    assert gap.citations == ["Article 5(1), point (a)"]
+    assert gap.citations == ["Article 5(1)"]
     assert llm.calls == []
 
 
@@ -79,3 +79,23 @@ def test_unacceptable_excludes_article_50_refs():
              Clause(ref="Article 6(2)", text="other")]
     report = analyse_gaps("x", "", _cls(RiskTier.UNACCEPTABLE), _llm([]), FakeRetriever(found))
     assert report.gaps[0].citations == ["Article 5(1)"]
+
+
+class _GetOnlyRetriever(FakeRetriever):
+    """search() never surfaces Article 5(1); get() does (as with the real corpus)."""
+
+    def __init__(self, searchable, extra):
+        super().__init__(extra)
+        self._searchable = searchable
+
+    def search(self, query, k=8):
+        return self._searchable[:k]
+
+
+def test_unacceptable_cites_article_5_1_via_get_not_search():
+    searchable = [Clause(ref="Article 100(2)", text="fines"), Clause(ref="Article 5(8)", text="x"),
+                  Clause(ref="Article 50(1)", text="Transparency.")]
+    r = _GetOnlyRetriever(searchable, [Clause(ref="Article 5(1)", text="Prohibited.")])
+    report = analyse_gaps("x", "", _cls(RiskTier.UNACCEPTABLE), _llm([]), r)
+    assert report.gaps[0].citations == ["Article 5(1)"]
+    assert report.needs_review is False

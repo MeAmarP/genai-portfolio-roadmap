@@ -7,6 +7,7 @@ _ARTICLE = re.compile(r"^Article\s+(\d+)\s*$")
 _ANNEX = re.compile(r"^ANNEX\s+([IVXL]+)\s*$")
 _NUMBERED = re.compile(r"^\(?(\d+)[.)](?:\s+(.*))?$")
 _SECTION = re.compile(r"^Section\s+([A-Z])\s*[.—–-]")
+_SIGNATURE = re.compile(r"^Done at\b")
 _CHAPTER = re.compile(r"^(CHAPTER|SECTION)\s+[IVXL\d]+\s*$")
 
 
@@ -42,6 +43,11 @@ def parse_clauses(text: str) -> list[Clause]:
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
+            continue
+        if _SIGNATURE.match(line):  # signature block ends the last article; footnotes follow
+            flush()
+            base = None
+            parts = []
             continue
         m_art, m_annex = _ARTICLE.match(line), _ANNEX.match(line)
         if m_art or m_annex:

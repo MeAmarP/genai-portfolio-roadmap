@@ -18,5 +18,9 @@ class FakeRetriever:
     def __init__(self, clauses: list[Clause]):
         self.clauses = clauses
 
+    def get(self, refs: list[str]) -> list[Clause]:
+        by_ref = {c.ref: c for c in self.clauses}
+        return [by_ref[r] for r in refs if r in by_ref]
+
     def search(self, query: str, k: int = 8) -> list[Clause]:
         return self.clauses[:k]

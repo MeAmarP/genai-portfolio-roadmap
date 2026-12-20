@@ -39,3 +39,17 @@ def test_annex_sections_restart_numbering():
     assert by_ref["Annex VIII, Section A, point 2"] == "The trade name."
     assert "Section" not in by_ref["Annex VIII, Section A, point 2"]
     assert by_ref["Annex VIII, Section C, point 1"] == "The name of the deployer."
+
+
+def test_signature_block_and_footnotes_excluded_from_last_article():
+    text = (
+        "Article 113\nEntry into force\n"
+        "This Regulation shall enter into force on the twentieth day.\n"
+        "It shall apply from 2 August 2026.\n"
+        "Done at Brussels, 13 June 2024.\n"
+        "( 1 ) OJ C 220, 9.6.2021, p. 1.\n( 2 ) OJ C 123, 1.1.2022, p. 2.\n"
+    )
+    clauses = parse_clauses(text)
+    assert [c.ref for c in clauses] == ["Article 113"]
+    assert "2 August 2026" in clauses[0].text
+    assert "Done at" not in clauses[0].text and "OJ C" not in clauses[0].text

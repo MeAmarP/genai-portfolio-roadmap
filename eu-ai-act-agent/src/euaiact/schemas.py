@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 DISCLAIMER = (
     "This output is generated automatically for informational purposes only "
@@ -17,7 +17,7 @@ ANNEX_IV_HEADINGS: list[str] = [
     "A description of the appropriateness of the performance metrics for the specific AI system",
     "A detailed description of the risk management system in accordance with Article 9",
     "A description of relevant changes made by the provider to the system through its lifecycle",
-    "A list of the harmonised standards applied in full or in part the references of which have been published in the Official Journal of the European Union ; where no such harmonised standards have been applied, a detailed description of the solutions adopted to meet the requirements set out in Chapter III, Section 2, including a list of other relevant standards and technical specifications applied",
+    "A list of the harmonised standards applied in full or in part the references of which have been published in the Official Journal of the European Union; where no such harmonised standards have been applied, a detailed description of the solutions adopted to meet the requirements set out in Chapter III, Section 2, including a list of other relevant standards and technical specifications applied",
     "A copy of the EU declaration of conformity referred to in Article 47",
     "A detailed description of the system in place to evaluate the AI system performance in the post-market phase in accordance with Article 72, including the post-market monitoring plan referred to in Article 72(3)",
 ]
@@ -63,7 +63,7 @@ class AnnexSection(BaseModel):
     number: int
     heading: str
     body: str
-    citations: list[str]
+    citations: list[str] = Field(default_factory=list)
 
 
 class AnnexIVDraft(BaseModel):

@@ -32,6 +32,10 @@ def classify(description: str, llm: Llm, retriever: Retriever) -> Classification
             needs_review=True,
         )
 
+    # Article 5(1) is longer than the embedder reads, so search rarely surfaces it.
+    if not any(c.ref == "Article 5(1)" for c in clauses):
+        clauses = [*clauses, *retriever.get(["Article 5(1)"])]
+
     system = SYSTEM_TEMPLATE.format(clauses="\n".join(f"[{c.ref}] {c.text}" for c in clauses))
     result = llm.structured(system, description, Classification)
     citations = filter_citations(result.citations, clauses)

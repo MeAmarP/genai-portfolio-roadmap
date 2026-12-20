@@ -23,6 +23,10 @@ class Retriever:
                 documents=[c.text for c in clauses],
             )
 
+    def get(self, refs: list[str]) -> list[Clause]:
+        """Look clauses up by exact ref; unknown refs are skipped, order preserved."""
+        return [self._by_ref[r] for r in refs if r in self._by_ref]
+
     def search(self, query: str, k: int = 8) -> list[Clause]:
         if not query.strip() or self._collection.count() == 0:
             return []

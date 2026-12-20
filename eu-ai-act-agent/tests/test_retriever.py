@@ -17,3 +17,11 @@ def test_search_returns_relevant_clause():
 
 def test_search_k_limits_results():
     assert len(_retriever().search("AI system", k=2)) == 2
+
+
+def test_get_returns_requested_clauses_in_order_skipping_unknown():
+    from euaiact.retriever import Retriever
+    from euaiact.schemas import Clause
+
+    r = Retriever([Clause(ref="A", text="alpha"), Clause(ref="B", text="beta")])
+    assert [c.ref for c in r.get(["B", "nope", "A"])] == ["B", "A"]

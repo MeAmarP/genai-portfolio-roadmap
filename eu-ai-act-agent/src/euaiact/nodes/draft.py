@@ -29,7 +29,13 @@ def draft_annex_iv(
 ) -> AnnexIVDraft:
     description = description.strip()[:MAX_TEXT_CHARS]
     documentation = documentation.strip()[:MAX_TEXT_CHARS] or "(none provided)"
-    clauses = retriever.search("Annex IV technical documentation", k=8)
+    anchors = retriever.get([f"Annex IV, point {n}" for n in range(1, len(ANNEX_IV_HEADINGS) + 1)])
+    clauses: list = []
+    seen: set[str] = set()
+    for c in [*anchors, *retriever.search("Annex IV technical documentation", k=8)]:
+        if c.ref not in seen:
+            seen.add(c.ref)
+            clauses.append(c)
 
     system = SYSTEM_TEMPLATE.format(
         headings="\n".join(f"{i}. {h}" for i, h in enumerate(ANNEX_IV_HEADINGS, 1)),
