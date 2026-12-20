@@ -7,7 +7,7 @@ name = "euaiact"
 version = "0.1.0"
 description = "EU AI Act compliance agent (LangGraph, local llama-server backend)"
 requires-python = ">=3.11"
-dependencies = ["pydantic>=2", "langgraph", "openai", "chromadb"]
+dependencies = ["pydantic>=2", "langgraph", "openai", "chromadb", "tokenizers<1"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

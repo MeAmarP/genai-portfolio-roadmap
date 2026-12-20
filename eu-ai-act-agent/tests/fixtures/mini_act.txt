@@ -1,0 +1,29 @@
+CHAPTER II
+PROHIBITED AI PRACTICES
+
+Article 5
+Prohibited AI practices
+1. The following AI practices shall be prohibited:
+(a) the placing on the market of an AI system that deploys subliminal techniques beyond a person's consciousness to materially distort behaviour in a manner that causes significant harm;
+(b) the use of an AI system that exploits the vulnerabilities of a person due to their age or disability.
+
+CHAPTER III
+HIGH-RISK AI SYSTEMS
+
+Article 6
+Classification rules for high-risk AI systems
+1. Irrespective of whether an AI system is placed on the market independently, that AI system shall be considered to be high-risk where it is a safety component of a product covered by Union harmonisation legislation.
+2. In addition to the high-risk AI systems referred to in paragraph 1, AI systems referred to in Annex III shall be considered to be high-risk.
+
+ANNEX III
+High-risk AI systems referred to in Article 6(2)
+4. Employment, workers' management and access to self-employment:
+(a) AI systems intended to be used for the recruitment or selection of natural persons, in particular to place targeted job advertisements, to analyse and filter job applications, and to evaluate candidates, such as CV screening;
+(b) AI systems intended to be used to make decisions affecting terms of work-related relationships, promotion or termination.
+
+CHAPTER I
+GENERAL PROVISIONS
+
+Article 3
+Definitions
+For the purposes of this Regulation, the following definitions apply: 'AI system' means a machine-based system designed to operate with varying levels of autonomy.
