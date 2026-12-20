@@ -71,3 +71,11 @@ def test_no_clauses_flags_review_without_llm():
     report = analyse_gaps("hr tool", "d", _cls(RiskTier.LIMITED), llm, FakeRetriever([]))
     assert report.needs_review is True
     assert llm.calls == []
+
+
+def test_unacceptable_excludes_article_50_refs():
+    found = [Clause(ref="Article 5(1)", text="Prohibited."),
+             Clause(ref="Article 50(1)", text="Transparency."),
+             Clause(ref="Article 6(2)", text="other")]
+    report = analyse_gaps("x", "", _cls(RiskTier.UNACCEPTABLE), _llm([]), FakeRetriever(found))
+    assert report.gaps[0].citations == ["Article 5(1)"]
