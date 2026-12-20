@@ -8,7 +8,7 @@ Each project aims to be **deployed, evaluated and documented**: a live demo, mea
 
 | # | Project | Focus | Status |
 |---|---------|-------|--------|
-| 1 | [EU AI Act Compliance Agent](#1-eu-ai-act-compliance-agent) | Agents · RAG · Governance | Planned |
+| 1 | [EU AI Act Compliance Agent](#1-eu-ai-act-compliance-agent) · [code](eu-ai-act-agent/) | Agents · RAG · Governance | In progress |
 | 2 | [LLM Red-Teaming & Guardrail Framework](#2-llm-red-teaming--guardrail-framework) | AI Security · Evaluation | Planned |
 | 3 | [On-Device Vision-Language Model](#3-on-device-vision-language-model) | Edge AI · Quantization | Planned |
 | 4 | [Agentic RAG with Built-in Evaluation](#4-agentic-rag-with-built-in-evaluation) | RAG · Knowledge Graphs · LLMOps | Planned |
