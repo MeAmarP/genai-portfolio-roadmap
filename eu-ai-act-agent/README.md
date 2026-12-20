@@ -45,7 +45,7 @@ Not yet recorded. (No GIF or hosted Space exists yet.)
 
 ## Evaluation
 
-`eval/cases.jsonl` has 38 realistic system descriptions (8 unacceptable, 14 high, 8 limited, 8 minimal), each with the Act clause it is drawn from (Art. 5, Annex III, Art. 50). The scorer reports accuracy, a confusion matrix and high-risk recall.
+`eval/cases.jsonl` has 38 realistic system descriptions (8 unacceptable, 15 high, 7 limited, 8 minimal), each with the Act clause it is drawn from (Art. 5, Annex III, Art. 50). The scorer reports accuracy, a confusion matrix and high-risk recall.
 
 **Results: not yet run.** The eval needs a running llama-server, which was not available when this was written, so no numbers are reported. To produce them:
 
