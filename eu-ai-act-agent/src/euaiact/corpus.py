@@ -6,6 +6,7 @@ from euaiact.schemas import Clause
 _ARTICLE = re.compile(r"^Article\s+(\d+)\s*$")
 _ANNEX = re.compile(r"^ANNEX\s+([IVXL]+)\s*$")
 _NUMBERED = re.compile(r"^\(?(\d+)[.)](?:\s+(.*))?$")
+_SECTION = re.compile(r"^Section\s+([A-Z])\s*[.—–-]")
 _CHAPTER = re.compile(r"^(CHAPTER|SECTION)\s+[IVXL\d]+\s*$")
 
 
@@ -16,6 +17,7 @@ def parse_clauses(text: str) -> list[Clause]:
     # (marker, lines) where marker is None for the unnumbered preamble/body
     parts: list[tuple[int | None, list[str]]] = []
     skip_title = False
+    section: str | None = None
 
     def flush() -> None:
         if base is None:
@@ -24,13 +26,18 @@ def parse_clauses(text: str) -> list[Clause]:
         if numbered:
             for n, lines in numbered:
                 body = " ".join(lines).strip()
-                ref = f"{base}, point {n}" if is_annex else f"{base}({n})"
+                if is_annex:
+                    sec = f", Section {section}" if section else ""
+                    ref = f"{base}{sec}, point {n}"
+                else:
+                    ref = f"{base}({n})"
                 if body:
                     clauses.append(Clause(ref=ref, text=body))
         else:
             body = " ".join(" ".join(l) for _, l in parts).strip()
             if body:
-                clauses.append(Clause(ref=base, text=body))
+                ref = f"{base}, Section {section}" if section else base
+                clauses.append(Clause(ref=ref, text=body))
 
     for raw in text.splitlines():
         line = raw.strip()
@@ -44,6 +51,7 @@ def parse_clauses(text: str) -> list[Clause]:
             else:
                 base, is_annex = f"Annex {m_annex.group(1)}", True
             parts = [(None, [])]
+            section = None
             skip_title = True  # the next line is the heading's title
             continue
         if _CHAPTER.match(line):
@@ -53,6 +61,12 @@ def parse_clauses(text: str) -> list[Clause]:
             skip_title = True
             continue
         if base is None:
+            continue
+        m_sec = _SECTION.match(line) if is_annex else None
+        if m_sec:
+            flush()
+            section = m_sec.group(1)
+            parts = [(None, [])]
             continue
         if skip_title:
             skip_title = False
