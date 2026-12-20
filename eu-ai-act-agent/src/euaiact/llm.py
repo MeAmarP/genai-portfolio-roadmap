@@ -32,14 +32,28 @@ class LocalLlm:
         )
 
     def structured(self, system: str, user: str, schema: type[T]) -> T:
-        last_error: Exception | None = None
-        for _ in range(2):
+        """Return a validated `schema` instance.
+
+        Makes at most two requests: if the first reply fails validation, the
+        error is appended to the user message for one retry, then
+        LlmOutputError is raised. LlmOutputError covers output-validation
+        failure only; API and transport errors (openai.APIConnectionError,
+        APIStatusError, ...) propagate unchanged and are not retried.
+        """
+        last_error: ValidationError | None = None
+        for attempt in range(2):
+            content = user
+            if last_error is not None:
+                content = (
+                    f"{user}\n\nYour previous reply was invalid: {last_error}. "
+                    "Reply with valid JSON matching the schema only."
+                )
             resp = self.client.chat.completions.create(
                 model=self.model,
                 temperature=0,
                 messages=[
                     {"role": "system", "content": system},
-                    {"role": "user", "content": user},
+                    {"role": "user", "content": content},
                 ],
                 response_format={
                     "type": "json_schema",
