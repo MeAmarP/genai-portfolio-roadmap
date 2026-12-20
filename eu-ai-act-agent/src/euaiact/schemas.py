@@ -75,6 +75,12 @@ class AnnexIVDraft(BaseModel):
         return v
 
 
+class AnnexIVDraftIn(BaseModel):
+    """Lenient LLM-facing schema: no count/order validation; drafter normalises it."""
+
+    sections: list[AnnexSection]
+
+
 class ReviewDecision(BaseModel):
     action: Literal["approve", "edit", "reject"]
     tier: RiskTier | None = None

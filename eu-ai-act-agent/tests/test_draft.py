@@ -4,6 +4,7 @@ from euaiact.schemas import (
     ANNEX_IV_HEADINGS,
     DISCLAIMER,
     AnnexIVDraft,
+    AnnexIVDraftIn,
     AnnexSection,
     Classification,
     Clause,
@@ -24,12 +25,11 @@ def _sec(n, body="body", citations=None, heading="LLM heading"):
 
 
 def _raw(sections):
-    # model_construct bypasses the 9-section validator, as a sloppy LLM might.
-    return AnnexIVDraft.model_construct(sections=sections)
+    return AnnexIVDraftIn(sections=sections)
 
 
 def _draft(sections, retriever=None):
-    llm = FakeLlm({AnnexIVDraft: _raw(sections)})
+    llm = FakeLlm({AnnexIVDraftIn: _raw(sections)})
     return draft_annex_iv("desc", "docs", GapReport(gaps=[]), llm, retriever or FakeRetriever(CLAUSES)), llm
 
 
@@ -65,6 +65,15 @@ def test_citations_filtered_to_retrieved_set():
     assert "[Annex IV, point 1]" in system
     assert "Not provided" in system
     assert "desc" in user and "docs" in user
+
+
+def test_llm_is_asked_for_lenient_schema():
+    _, llm = _draft([_sec(1)])
+    assert llm.calls[0][2] is AnnexIVDraftIn
+
+
+def test_lenient_schema_accepts_three_sections():
+    assert len(AnnexIVDraftIn(sections=[_sec(1), _sec(2), _sec(3)]).sections) == 3
 
 
 def test_no_documentation_still_works():

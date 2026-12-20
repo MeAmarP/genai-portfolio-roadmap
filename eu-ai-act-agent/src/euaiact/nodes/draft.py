@@ -1,7 +1,7 @@
 from euaiact.citations import filter_citations
 from euaiact.llm import Llm
 from euaiact.retriever import Retriever
-from euaiact.schemas import ANNEX_IV_HEADINGS, AnnexIVDraft, AnnexSection, GapReport
+from euaiact.schemas import ANNEX_IV_HEADINGS, AnnexIVDraft, AnnexIVDraftIn, AnnexSection, GapReport
 
 MAX_TEXT_CHARS = 12_000
 PLACEHOLDER = "Not provided: insufficient documentation."
@@ -37,7 +37,7 @@ def draft_annex_iv(
         clauses="\n".join(f"[{c.ref}] {c.text}" for c in clauses),
     )
     user = f"System description:\n{description}\n\nDocumentation:\n{documentation}"
-    result = llm.structured(system, user, AnnexIVDraft)
+    result = llm.structured(system, user, AnnexIVDraftIn)
 
     first: dict[int, AnnexSection] = {}
     for s in result.sections:
