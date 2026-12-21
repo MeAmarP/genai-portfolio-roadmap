@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dataset fps="25">
+  <frame number="100">
+    <objectlist>
+      <object id="7"><box xc="200" yc="300" w="40" h="30"/><attribute name="class">Luggage</attribute><attribute name="state">carried</attribute></object>
+    </objectlist>
+  </frame>
+  <frame number="1300">
+    <objectlist>
+      <object id="7"><box xc="210" yc="310" w="40" h="30"/><attribute name="class">Luggage</attribute><attribute name="state">abandoned</attribute></object>
+    </objectlist>
+  </frame>
+</dataset>

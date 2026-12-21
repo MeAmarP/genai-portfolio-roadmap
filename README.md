@@ -10,7 +10,7 @@ Each project aims to be **deployed, evaluated and documented**: a live demo, mea
 |---|---------|-------|--------|
 | 1 | [EU AI Act Compliance Agent](#1-eu-ai-act-compliance-agent) · [code](eu-ai-act-agent/) | Agents · RAG · Governance | In progress |
 | 2 | [LLM Red-Teaming & Guardrail Framework](#2-llm-red-teaming--guardrail-framework) · [code](redteam-framework/) | AI Security · Evaluation | In progress |
-| 3 | [On-Device Vision-Language Model](#3-on-device-vision-language-model) | Edge AI · Quantization | Planned |
+| 3 | [On-Device Vision-Language Model](#3-on-device-vision-language-model) · [code](edge-vlm-monitor/) | Edge AI · Quantization | In progress |
 | 4 | [Agentic RAG with Built-in Evaluation](#4-agentic-rag-with-built-in-evaluation) | RAG · Knowledge Graphs · LLMOps | Planned |
 | 5 | [Fine-Tune & Align a Small Model End to End](#5-fine-tune--align-a-small-model-end-to-end) | SFT · DPO · Evaluation | Planned |
 | 6 | [MCP-Based Agent Platform](#6-mcp-based-agent-platform) | MCP · Orchestration · Observability | Planned |
@@ -45,12 +45,13 @@ Automated generation of attacks against an agent application (prompt injection, 
 
 ## 3. On-Device Vision-Language Model
 
-Quantize and deploy a small VLM (Qwen-VL / SmolVLM class) on a Jetson or Raspberry Pi to answer questions about live camera footage, with latency and accuracy benchmarks.
+An abandoned-object monitor in which a small 4-bit VLM (SmolVLM class) on a Raspberry Pi 5 verifies candidates found by a classical watcher, and escalates low-confidence cases to a larger VLM on a laptop GPU. If the GPU is unreachable, the Pi still raises the alert, marked `unverified`.
 
 **Key components**
-- QLoRA fine-tuning for a target domain
-- Conversion to GGUF / TensorRT; serving with llama.cpp or ONNX Runtime
-- Benchmarks: latency, memory, power, accuracy vs. the full-precision baseline
+- Background-subtraction watcher plus a small person detector; the VLM verifies and describes candidates rather than acting as the clock
+- LoRA fine-tuning of the small model on public datasets, split by scene, with the fine-tuned model kept private
+- GGUF conversion and 4-bit serving with llama.cpp on the Pi; cascade on token log-probability confidence
+- Benchmarks: accuracy with counts and confidence intervals, latency, memory, power, quantization and model-size ablations; static replay page
 
 **Why it matters:** Few GenAI candidates can show real edge deployment. Builds on prior production Edge AI work.
 
