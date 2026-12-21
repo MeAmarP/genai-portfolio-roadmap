@@ -104,6 +104,17 @@ def run_candidates_cmd(gt_path: Path, folds_path: Path, raw: Path, out: Path, pe
     return 0
 
 
+def run_sft_data(candidates: Path, out: Path, spotcheck: Path | None) -> int:
+    from edgewatch.train.sft_data import export
+
+    settings = Settings.from_env()
+    teacher = VlmClient(settings.gpu_tier(), timeout_s=settings.escalation_timeout_s)
+    r = export(candidates, out, teacher, spotcheck)
+    print(f"{r['rows']} rows, {r['folds']} folds; skipped {r['skipped']} (teacher failed), "
+          f"dropped {r['dropped']} (spotcheck ok=no)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="edgewatch")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -127,7 +138,13 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--raw", default="data/raw")
     c.add_argument("--out", default="data/work/candidates/")
     c.add_argument("--person-model", default="models/yolox_nano.onnx")
+    s = sub.add_parser("sft-data", help="teacher descriptions and SFT export")
+    s.add_argument("--candidates", default="data/work/candidates/candidates.jsonl")
+    s.add_argument("--out", default="data/work/sft/")
+    s.add_argument("--spotcheck")
     args = ap.parse_args(argv)
+    if args.cmd == "sft-data":
+        return run_sft_data(Path(args.candidates), Path(args.out), Path(args.spotcheck) if args.spotcheck else None)
     if args.cmd == "candidates":
         return run_candidates_cmd(Path(args.gt), Path(args.folds), Path(args.raw), Path(args.out), args.person_model)
     if args.cmd == "gt":

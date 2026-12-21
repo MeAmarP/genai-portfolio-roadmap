@@ -67,3 +67,20 @@ def user_text(n_cells: int, hint: Verdict | None = None) -> str:
             f"{hint.description}"
         )
     return text
+
+
+DESCRIBE_SCHEMA = {
+    "type": "object",
+    "properties": {"description": {"type": "string"}},
+    "required": ["description"],
+}
+
+
+def describe_text(label: bool) -> str:
+    """Teacher prompt: the label is known ground truth; only a description is wanted."""
+    known = "HAS" if label else "HAS NOT"
+    return (
+        f"This object {known} been left unattended. "
+        "Write one neutral line describing the object and where it is. "
+        "Do not judge or argue with the stated fact. Reply with JSON only."
+    )
