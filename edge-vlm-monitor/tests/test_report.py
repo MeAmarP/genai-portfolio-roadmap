@@ -242,7 +242,12 @@ def test_curve_has_n_and_cis_and_label(tmp_path):
     md, rep = run_report(tmp_path)
     pt = rep["cascade"]["curve"][0]
     assert pt["n"] == 4 and len(pt["precision_ci"]) == 2 and len(pt["recall_ci"]) == 2
+    assert pt["escalation_rate"] == 0.0 and pt["escalation_rate_ci"][0] == 0.0 and pt["escalation_rate_ci"][1] > 0
+    last = rep["cascade"]["curve"][-1]  # cutoff 1.0: edge conf 0.9 < 1.0, everything escalates
+    assert last["escalation_rate"] == 1.0 and last["escalation_rate_ci"][1] == 1.0
     assert "Pooled sweep; the CV-chosen cutoff is reported separately." in md
+    assert "F1 (CI: see CV row)" in md
+    assert "1.00 [0.51, 1.00]" in md  # escalation rate 4/4 with its Wilson CI
 
 
 def test_bad_input_is_counted_and_shown(tmp_path):
@@ -308,3 +313,12 @@ def test_cascade_cv_undefined_with_one_fold(tmp_path):
     assert rep["cascade"]["status"] == "ok" and rep["cascade"]["cv"]["cv"] == "undefined (fewer than 2 folds)"
     assert rep["cascade"]["cv"]["f1"] is None
     assert "CV-chosen cutoff: undefined (fewer than 2 folds)" in md
+
+
+def test_watcher_recall_has_wilson_ci(tmp_path):
+    make_data(tmp_path / "data")
+    write_json(tmp_path / "data" / "candidates" / "watcher_recall.json", {"abodaX": {"recall": 0.5, "matched": 5, "n": 10}})
+    md, rep = run_report(tmp_path)
+    d = rep["watcher_recall"]["datasets"]["abodaX"]
+    assert [round(x, 3) for x in d["recall_ci"]] == [0.237, 0.763]
+    assert "| abodaX | 0.50 [0.24, 0.76] | 5 | 10 |" in md

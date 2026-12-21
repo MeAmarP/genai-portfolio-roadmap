@@ -287,15 +287,25 @@ def _cascade(groups, cands, edge_want, gpu_want) -> dict:
     curve = cutoff_curve([r["edge_conf"] for r in rows], [r["edge_pred"] for r in rows],
                          [r["gpu_pred"] for r in rows], labels)
     for pt in curve:  # counts for the Wilson CIs: same decision rule as the sweep
-        res = [_decide(r["edge_conf"], r["edge_pred"], r["gpu_pred"], pt["cutoff"])[0] for r in rows]
-        tp, fp, fn = _counts(res, labels)
-        pt.update(tp=tp, fp=fp, fn=fn, precision_ci=wilson(tp, tp + fp), recall_ci=wilson(tp, tp + fn))
+        dec = [_decide(r["edge_conf"], r["edge_pred"], r["gpu_pred"], pt["cutoff"]) for r in rows]
+        tp, fp, fn = _counts([d[0] for d in dec], labels)
+        n_esc = sum(d[1] for d in dec)
+        pt.update(tp=tp, fp=fp, fn=fn, n_escalated=n_esc, precision_ci=wilson(tp, tp + fp),
+                  recall_ci=wilson(tp, tp + fn), escalation_rate_ci=wilson(n_esc, len(rows)))
     out.update(
         status="ok", n=len(ids), cv=cv,
         curve=curve,
         calibration=calibration([r["edge_conf"] for r in rows], [r["edge_pred"] == r["label"] for r in rows]),
     )
     return out
+
+
+# ---------- watcher recall ----------
+
+def _watcher_recall(recall: dict | None) -> dict:
+    if not recall:
+        return {"status": NOT_RUN, "datasets": {}}
+    return {"status": "ok", "datasets": {k: v | {"recall_ci": wilson(v["matched"], v["n"])} for k, v in recall.items()}}
 
 
 # ---------- per-event ----------
@@ -469,7 +479,7 @@ def build_report(runs_dir, out_md, out_json, data_dir="data/work", cascade_edge:
     rep = {
         "caveat": {"n_gt_events": len(gt), "n_scenes": len({g.scene_id for g in gt}), "n_candidates": len(cands)},
         "per_candidate": {"rows": groups if (groups and cands) else [], "status": "ok" if (groups and cands) else NOT_RUN},
-        "watcher_recall": {"status": "ok" if recall else NOT_RUN, "datasets": recall or {}},
+        "watcher_recall": _watcher_recall(recall),
         "per_event": {"e2e": _e2e(runs, gt, dataset_of, skips),
                       "derived": _derived_events(groups, cands, gt, dataset_of) if groups and gt and cands else []},
         "cascade": _cascade(groups, cands, edge_want, gpu_want),
@@ -569,9 +579,14 @@ def render_md(rep: dict) -> str:
     if wr["status"] != "ok":
         L += [NOT_RUN, ""]
     else:
-        L += _table(["dataset", "recall", "matched", "n"],
-                    [[k, _num(v.get("recall"), 2) if v.get("recall") is not None else "undefined", str(v["matched"]), str(v["n"])]
-                     for k, v in sorted(wr["datasets"].items())])
+        def rc(v):
+            if v.get("recall") is None:
+                return "undefined"
+            ci = v.get("recall_ci")
+            return f"{v['recall']:.2f} " + ("[CI undefined]" if ci is None else f"[{ci[0]:.2f}, {ci[1]:.2f}]")
+
+        L += _table(["dataset", "recall (95% Wilson CI)", "matched", "n"],
+                    [[k, rc(v), str(v["matched"]), str(v["n"])] for k, v in sorted(wr["datasets"].items())])
     L += ["## Cutoff curve and cascade", ""]
     ca = rep["cascade"]
     if ca["status"] != "ok":
@@ -593,8 +608,8 @@ def render_md(rep: dict) -> str:
                 return "undefined"
             return f"{v:.2f} " + ("[CI undefined]" if ci is None else f"[{ci[0]:.2f}, {ci[1]:.2f}]")
 
-        L += _table(["cutoff", "n", "escalation rate", "F1", "precision", "recall"],
-                    [[f"{p['cutoff']:.2f}", str(p["n"]), "undefined" if p["escalation_rate"] is None else f"{p['escalation_rate']:.2f}",
+        L += _table(["cutoff", "n", "escalation rate", "F1 (CI: see CV row)", "precision", "recall"],
+                    [[f"{p['cutoff']:.2f}", str(p["n"]), ci_cell(p, "escalation_rate"),
                       "undefined" if p["f1"] is None else f"{p['f1']:.2f}", ci_cell(p, "precision"), ci_cell(p, "recall")]
                      for p in ca["curve"]])
         cal = ca["calibration"]
