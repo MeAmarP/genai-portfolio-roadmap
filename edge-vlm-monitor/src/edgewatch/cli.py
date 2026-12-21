@@ -167,7 +167,21 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--power-w", type=float)
     b.add_argument("--tier", choices=["edge", "gpu"], default="edge")
     b.add_argument("--out", required=True)
+    rp = sub.add_parser("report", help="build runs/report.md, report.json and quality_vs_speed.png")
+    rp.add_argument("--runs", default="runs/")
+    rp.add_argument("--data", default="data/work")
+    rp.add_argument("--out", default="runs/report.md")
+    rp.add_argument("--cascade-edge", default="ft-500m", help="model_label of the edge row (crop, single, Q4_K_M)")
+    rp.add_argument("--cascade-gpu", default="gpu-7b", help="model_label of the GPU row")
     args = ap.parse_args(argv)
+    if args.cmd == "report":
+        from edgewatch.eval.report import build_report
+
+        out = Path(args.out)
+        build_report(Path(args.runs), out, out.with_suffix(".json"), Path(args.data),
+                     args.cascade_edge, args.cascade_gpu)
+        print(out)
+        return 0
     if args.cmd == "eval":
         return run_eval_cmd(args)
     if args.cmd == "bench":
