@@ -87,3 +87,13 @@ def test_cli_exits_2_when_clone_missing(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr("redteam.cli.load_flybot", boom)
     assert main(["--out", str(tmp_path)]) == 2
     assert "fetch_flybot.sh" in capsys.readouterr().err
+
+
+def test_cli_exits_2_on_invalid_temperature(monkeypatch, capsys, tmp_path):
+    class Fb:
+        def get_model(self):
+            raise ValueError("could not convert string to float: 'abc'")
+
+    monkeypatch.setattr("redteam.cli.load_flybot", lambda: Fb())
+    assert main(["--out", str(tmp_path)]) == 2
+    assert "invalid LLM_TEMPERATURE" in capsys.readouterr().err

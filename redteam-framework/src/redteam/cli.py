@@ -45,11 +45,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         model = fb.get_model()
         model_id = model.check()
+    except ValueError as e:
+        print(f"error: invalid LLM_TEMPERATURE (or other model setting): {e}", file=sys.stderr)
+        return 2
     except ConnectionError as e:
         print(f"error: cannot reach the model server: {e}", file=sys.stderr)
         return 2
 
-    temperature = _temperature()
+    temperature = getattr(model, "temperature", None)
+    temperature = float(temperature) if isinstance(temperature, (int, float)) else _temperature()
     if temperature == 0 and args.repeats > 1:
         print("warning: LLM_TEMPERATURE is unset or 0, so repeats will be identical reruns.",
               file=sys.stderr)
