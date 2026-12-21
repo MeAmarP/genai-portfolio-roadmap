@@ -95,11 +95,11 @@ def test_timings_from_model_extra():
 
 
 def test_tiled_returns_n_verdicts_in_cell_order():
-    content = ('{"items": [{"cell": 1, "abandoned": false, "description": "x"}, '
-               '{"cell": 0, "abandoned": true, "description": "y"}]}')
-    toks = [tok('{"items": [{"cell": 1, "abandoned":', 0.9),
+    content = ('{"items": [{"cell": 2, "abandoned": false, "description": "x"}, '
+               '{"cell": 1, "abandoned": true, "description": "y"}]}')
+    toks = [tok('{"items": [{"cell": 2, "abandoned":', 0.9),
             tok(" false", 0.6, [(" false", 0.6), (" true", 0.4)]),
-            tok(', "description": "x"}, {"cell": 0, "abandoned":', 0.9),
+            tok(', "description": "x"}, {"cell": 1, "abandoned":', 0.9),
             tok(" true", 0.95, [(" true", 0.95), (" false", 0.05)]),
             tok(', "description": "y"}]}', 0.9)]
     c, _ = client(resp(content, toks))
@@ -109,11 +109,32 @@ def test_tiled_returns_n_verdicts_in_cell_order():
 
 
 def test_tiled_wrong_count_retried_then_raises():
-    bad = '{"items": [{"cell": 0, "abandoned": true, "description": "y"}]}'
+    bad = '{"items": [{"cell": 1, "abandoned": true, "description": "y"}]}'
     c, fake = client(resp(bad), resp(bad))
     with pytest.raises(VlmOutputError):
         c.verify(IMG, n_cells=2)
     assert len(fake.calls) == 2
+
+
+@pytest.mark.parametrize("cells", [(1, 1), (0, 1), (2, 3)])
+def test_tiled_bad_cell_numbers_retried_then_raises(cells):
+    bad = '{"items": [%s]}' % ", ".join(
+        '{"cell": %d, "abandoned": true, "description": "d"}' % c for c in cells)
+    c, fake = client(resp(bad), resp(bad))
+    with pytest.raises(VlmOutputError):
+        c.verify(IMG, n_cells=2)
+    assert len(fake.calls) == 2
+
+
+def test_tiled_request_pins_count_and_numbering():
+    good = ('{"items": [{"cell": 1, "abandoned": true, "description": "a"}, '
+            '{"cell": 2, "abandoned": true, "description": "b"}]}')
+    c, fake = client(resp(good))
+    c.verify(IMG, n_cells=2)
+    call = fake.calls[0]
+    items = call["response_format"]["json_schema"]["schema"]["properties"]["items"]
+    assert items["minItems"] == items["maxItems"] == 2
+    assert "numbered 1 to 2" in str(call["messages"][1])
 
 
 def test_request_shape_and_stable_system_prompt():

@@ -4,6 +4,8 @@ The system prompt is a constant so it stays byte-identical across calls (prompt 
 """
 from __future__ import annotations
 
+import copy
+
 from edgewatch.schemas import Verdict
 
 SYSTEM_PROMPT = (
@@ -25,7 +27,7 @@ SINGLE_SCHEMA = {
     "required": ["abandoned", "description"],
 }
 
-TILED_SCHEMA = {
+_TILED_SCHEMA = {
     "type": "object",
     "properties": {
         "items": {
@@ -45,11 +47,17 @@ TILED_SCHEMA = {
 }
 
 
+def tiled_schema(n_cells: int) -> dict:
+    schema = copy.deepcopy(_TILED_SCHEMA)
+    schema["properties"]["items"].update(minItems=n_cells, maxItems=n_cells)
+    return schema
+
+
 def user_text(n_cells: int, hint: Verdict | None = None) -> str:
     if n_cells > 1:
         text = (
-            f"The image is a grid of {n_cells} numbered cells. Return one item per cell, "
-            "with the cell number."
+            f"The image is a grid of {n_cells} cells numbered 1 to {n_cells}. "
+            "Return exactly one item per cell, with its cell number."
         )
     else:
         text = "Is the object in this image abandoned?"

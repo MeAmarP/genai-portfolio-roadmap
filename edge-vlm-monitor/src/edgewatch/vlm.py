@@ -13,7 +13,7 @@ from PIL import Image
 from pydantic import BaseModel, ValidationError
 
 from edgewatch.config import TierConfig
-from edgewatch.prompts import SINGLE_SCHEMA, SYSTEM_PROMPT, TILED_SCHEMA, user_text
+from edgewatch.prompts import SINGLE_SCHEMA, SYSTEM_PROMPT, tiled_schema, user_text
 from edgewatch.schemas import Verdict
 
 
@@ -97,7 +97,7 @@ class VlmClient:
         )
 
     def verify(self, image: Image.Image, n_cells: int = 1, hint: Verdict | None = None) -> list[Verdict]:
-        schema = TILED_SCHEMA if n_cells > 1 else SINGLE_SCHEMA
+        schema = tiled_schema(n_cells) if n_cells > 1 else SINGLE_SCHEMA
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -140,6 +140,8 @@ class VlmClient:
             items = _Tiled.model_validate_json(content).items
             if len(items) != n_cells:
                 raise ValueError(f"expected {n_cells} items, got {len(items)}")
+            if sorted(it.cell for it in items) != list(range(1, n_cells + 1)):
+                raise ValueError(f"cells must be 1..{n_cells}, got {[it.cell for it in items]}")
         else:
             items = [_Single.model_validate_json(content)]
         out = [
