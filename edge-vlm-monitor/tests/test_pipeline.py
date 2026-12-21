@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from edgewatch import cli
+from edgewatch import cli, hostinfo
 from edgewatch.config import Settings
 from edgewatch.eventlog import read_events
 from edgewatch.pipeline import run_source
@@ -106,7 +106,7 @@ Model\t\t: Raspberry Pi 5 Model B Rev 1.0
 
 
 def test_parse_cpuinfo():
-    assert cli.parse_cpuinfo(X86) == "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz"
-    assert cli.parse_cpuinfo(PI5) == "Raspberry Pi 5 Model B Rev 1.0"
-    assert cli.parse_cpuinfo("Hardware\t: BCM2712\n") == "BCM2712"
-    assert cli.parse_cpuinfo("model\t: 141\n") is None
+    assert hostinfo.parse_cpuinfo(X86) == "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz"
+    assert hostinfo.parse_cpuinfo(PI5) == "Raspberry Pi 5 Model B Rev 1.0"
+    assert hostinfo.parse_cpuinfo("Hardware\t: BCM2712\n") == "BCM2712"
+    assert hostinfo.parse_cpuinfo("model\t: 141\n") is None

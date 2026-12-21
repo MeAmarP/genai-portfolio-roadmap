@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
-import platform
 from pathlib import Path
 
 from edgewatch.config import Settings
@@ -13,37 +12,13 @@ from edgewatch.data.candidates import run_candidates
 from edgewatch.data.folds import make_folds
 from edgewatch.data.gt import load_gt, write_gt
 from edgewatch.eventlog import EventLog
+from edgewatch.hostinfo import host
 from edgewatch.pipeline import run_source
 from edgewatch.vlm import VlmClient
 from edgewatch.watcher.persons import OnnxPersonDetector
 from edgewatch.worker import VerifierWorker
 
 EDGE_TIMEOUT_S = 120
-
-
-def parse_cpuinfo(text: str) -> str | None:
-    """x86 has `model name`; Raspberry Pi has `Model` (preferred) and maybe `Hardware`."""
-    fields: dict[str, str] = {}
-    for line in text.splitlines():
-        key, sep, val = line.partition(":")
-        if sep and val.strip():
-            fields.setdefault(key.strip().lower(), val.strip())
-    for key in ("model name", "model", "hardware"):
-        if key in fields and not fields[key].isdigit():
-            return fields[key]
-    return None
-
-
-def cpu_model() -> str:
-    try:
-        found = parse_cpuinfo(Path("/proc/cpuinfo").read_text())
-    except OSError:
-        found = None
-    return found or platform.processor() or "unknown"
-
-
-def host_info() -> dict:
-    return {"machine": platform.machine(), "node": platform.node(), "cpu": cpu_model()}
 
 
 def build_run_meta(settings: Settings, source, clip_id: str, full_frame: bool, tiled: bool, gpu: bool) -> dict:
@@ -54,7 +29,7 @@ def build_run_meta(settings: Settings, source, clip_id: str, full_frame: bool, t
         "settings": settings.model_dump(exclude={"api_key"}),
         "edge": {"model": edge.model, "base_url": edge.base_url},
         "gpu": {"model": gpu_t.model, "base_url": gpu_t.base_url} if gpu else None,
-        "host": host_info(),
+        "host": host(),
         "source": str(source),
         "clip_id": clip_id,
         "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -115,6 +90,37 @@ def run_sft_data(candidates: Path, out: Path, spotcheck: Path | None) -> int:
     return 0
 
 
+def _client(settings: Settings, tier: str) -> VlmClient:
+    cfg = settings.edge_tier() if tier == "edge" else settings.gpu_tier()
+    return VlmClient(cfg, timeout_s=EDGE_TIMEOUT_S)
+
+
+def run_eval_cmd(args) -> int:
+    from edgewatch.eval.run import EvalConfig, evaluate
+
+    config = EvalConfig(name=args.name, model_label=args.model_label, quant=args.quant,
+                        input=args.input, tiled=args.tiled, fold=args.fold)
+    client = _client(Settings.from_env(), args.tier)
+    print(evaluate(Path(args.candidates), config, client, Path(args.out)))
+    return 0
+
+
+def run_bench_cmd(args) -> int:
+    from edgewatch.eval.bench import bench
+
+    crops_dir = Path(args.crops)
+    crops = sorted((crops_dir / "crops" if (crops_dir / "crops").is_dir() else crops_dir).glob("*.png"))
+    if not crops:
+        print(f"no PNG crops under {crops_dir}")
+        return 1
+    result = bench(_client(Settings.from_env(), args.tier), crops, args.n, args.server_pid, args.power_w)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print(out)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="edgewatch")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -142,7 +148,28 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--candidates", default="data/work/candidates/candidates.jsonl")
     s.add_argument("--out", default="data/work/sft/")
     s.add_argument("--spotcheck")
+    e = sub.add_parser("eval", help="score one model configuration on labelled candidates")
+    e.add_argument("--candidates", default="data/work/candidates/candidates.jsonl")
+    e.add_argument("--name", required=True)
+    e.add_argument("--model-label", required=True)
+    e.add_argument("--quant", required=True)
+    e.add_argument("--input", choices=["crop", "full"], required=True)
+    e.add_argument("--tiled", action="store_true")
+    e.add_argument("--fold", type=int)
+    e.add_argument("--tier", choices=["edge", "gpu"], default="edge")
+    e.add_argument("--out", default="runs/eval")
+    b = sub.add_parser("bench", help="latency, memory and power against a running llama-server")
+    b.add_argument("--crops", required=True)
+    b.add_argument("--n", type=int, default=50)
+    b.add_argument("--server-pid", type=int)
+    b.add_argument("--power-w", type=float)
+    b.add_argument("--tier", choices=["edge", "gpu"], default="edge")
+    b.add_argument("--out", required=True)
     args = ap.parse_args(argv)
+    if args.cmd == "eval":
+        return run_eval_cmd(args)
+    if args.cmd == "bench":
+        return run_bench_cmd(args)
     if args.cmd == "sft-data":
         return run_sft_data(Path(args.candidates), Path(args.out), Path(args.spotcheck) if args.spotcheck else None)
     if args.cmd == "candidates":
