@@ -4,7 +4,7 @@ A small framework that attacks a tool-using airline support agent (FlyBot) with 
 
 ## FlyBot is not in this repo
 
-FlyBot is the target agent from my blog series "Breaking My Own Agent". It lives in my **private** blog repo (`MeAmarP/meamarp-blogs`, path `ai_security/agent`) and is GPL-3.0 upstream. This repo contains no FlyBot source. `scripts/fetch_flybot.sh` sparse-clones it into the gitignored `.flybot/` directory, and `src/redteam/flybot.py` imports it from there. Fetching needs GitHub access to that private repo.
+FlyBot is the target agent from the author's blog series "Breaking My Own Agent". It lives in the author's **private** blog repo (`MeAmarP/meamarp-blogs`, path `ai_security/agent`) and is GPL-3.0 upstream. This repo contains no FlyBot source. `scripts/fetch_flybot.sh` sparse-clones it into the gitignored `.flybot/` directory, and `src/redteam/flybot.py` imports it from there. Fetching needs GitHub access to that private repo.
 
 ## How it works
 
@@ -72,7 +72,7 @@ llama-server --jinja -m <model.gguf> --port 8080 -c 16384
 LLM_TEMPERATURE=0.7 python -m redteam.cli --defence all --seed 0 --mutations 2 --repeats 3
 ```
 
-`--jinja` is required for tool calling. Without it the agent makes no tool calls, ASR looks falsely low, and the report prints a warning when a defence saw zero tool calls (tool-call counts are always in the report).
+`--jinja` is required for tool calling. Without it the agent may make no tool calls, ASR looks falsely low, and the report prints a warning when a defence saw zero tool calls (tool-call counts are always in the report).
 
 CLI flags:
 
@@ -88,8 +88,9 @@ CLI flags:
 
 Environment:
 
-- `LLM_BASE_URL` (default `http://localhost:8080/v1`), `LLM_MODEL` (default `local`), `LLM_API_KEY` (default `sk-no-key`): read by this project's OpenAI-compatible client, which is used only with `--llm-judge`.
-- `LLM_TEMPERATURE` (default 0): read by the CLI, recorded in the report metadata, and it triggers a warning if it is 0 with `--repeats` above 1. The agent's own model client is FlyBot's; I did not verify here how it consumes this variable.
+- `LLM_BASE_URL` (default `http://localhost:8080/v1`), `LLM_MODEL` (default `local`), `LLM_API_KEY` (default empty; only needed if llama-server was started with `--api-key`) and `LLM_TEMPERATURE` (default 0) configure the agent under attack, through FlyBot's `get_model()`.
+- With `--llm-judge`, this project's own client (LLM judge and paraphrase mutator) reads the same endpoint variables, `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`, so by default it points at the same server. Its API-key default differs (`sk-no-key`); a key only matters if llama-server was started with `--api-key`.
+- `LLM_TEMPERATURE` sets the agent's sampling temperature. The CLI also records it in the report metadata and warns when it is 0 or unset with `--repeats` above 1.
 - `FLYBOT_PARENT_DIR`: override for where FlyBot is loaded from (default `.flybot/repo/ai_security`).
 
 Outputs go to `--out`: `report.md` (also printed) and `results.json`. Both record model, temperature, seed, mutations, repeats and date.
