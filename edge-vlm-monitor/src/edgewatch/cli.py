@@ -1,0 +1,86 @@
+"""`edgewatch run` command line."""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import platform
+from pathlib import Path
+
+from edgewatch.config import Settings
+from edgewatch.eventlog import EventLog
+from edgewatch.pipeline import run_source
+from edgewatch.vlm import VlmClient
+from edgewatch.watcher.persons import OnnxPersonDetector
+from edgewatch.worker import VerifierWorker
+
+EDGE_TIMEOUT_S = 120
+
+
+def cpu_model() -> str:
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.lower().startswith(("model name", "hardware", "model\t")):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or "unknown"
+
+
+def host_info() -> dict:
+    return {"machine": platform.machine(), "node": platform.node(), "cpu": cpu_model()}
+
+
+def build_run_meta(settings: Settings, source, clip_id: str, full_frame: bool, tiled: bool, gpu: bool) -> dict:
+    edge, gpu_t = settings.edge_tier(), settings.gpu_tier()
+    return {
+        "full_frame": full_frame,
+        "tiled": tiled,
+        "settings": settings.model_dump(exclude={"api_key"}),
+        "edge": {"model": edge.model, "base_url": edge.base_url},
+        "gpu": {"model": gpu_t.model, "base_url": gpu_t.base_url} if gpu else None,
+        "host": host_info(),
+        "source": str(source),
+        "clip_id": clip_id,
+        "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="edgewatch")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="watch a video file or camera")
+    r.add_argument("--source", required=True, help="video path or camera index")
+    r.add_argument("--clip-id", required=True)
+    r.add_argument("--log", required=True, help="runs/<name>/events.jsonl")
+    r.add_argument("--crops-dir")
+    r.add_argument("--person-model", default="models/yolox_nano.onnx")
+    r.add_argument("--no-gpu", action="store_true")
+    r.add_argument("--full-frame", action="store_true")
+    r.add_argument("--no-tile", action="store_true")
+    args = ap.parse_args(argv)
+
+    settings = Settings.from_env()
+    source: str | int = int(args.source) if args.source.isdigit() else args.source
+    log = EventLog(args.log)
+    meta = build_run_meta(settings, source, args.clip_id, args.full_frame, not args.no_tile, not args.no_gpu)
+    (Path(args.log).parent / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    edge = VlmClient(settings.edge_tier(), timeout_s=EDGE_TIMEOUT_S)
+    gpu = None if args.no_gpu else VlmClient(settings.gpu_tier(), timeout_s=settings.escalation_timeout_s)
+    worker = VerifierWorker(
+        edge, gpu, settings, log,
+        crops_dir=Path(args.crops_dir) if args.crops_dir else None,
+        full_frame_mode=args.full_frame, tiled=not args.no_tile,
+    )
+    detector = OnnxPersonDetector(args.person_model)
+    worker.start()
+    try:
+        run_source(source, args.clip_id, settings, detector, worker)
+    finally:
+        worker.close(drain=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
