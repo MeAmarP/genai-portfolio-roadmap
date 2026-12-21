@@ -17,7 +17,9 @@ from edgewatch.schemas import Candidate
 def _matches(candidate: Candidate, e: GtEvent, settings: Settings) -> bool:
     if candidate.clip_id != e.clip_id:
         return False
-    if not e.event_t_s <= candidate.t <= e.event_t_s + settings.unattended_s + settings.event_window_s:
+    # pre-event tolerance of unattended_s: the GT event time and the watcher's clock need not agree
+    lo = e.event_t_s - settings.unattended_s
+    if not lo <= candidate.t <= e.event_t_s + settings.unattended_s + settings.event_window_s:
         return False
     cx, cy = candidate.box.center()
     inside = e.box.x <= cx <= e.box.x + e.box.w and e.box.y <= cy <= e.box.y + e.box.h

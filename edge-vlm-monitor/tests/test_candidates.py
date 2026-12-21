@@ -25,8 +25,13 @@ def test_label_positive_on_overlap_and_time():
     assert label(cand(box=Box(x=115, y=115, w=4, h=4)), [GT], S)  # tiny box, centre inside GT
 
 
-def test_label_negative_before_event():
-    assert not label(cand(t=9.9), [GT], S)
+def test_label_pre_event_tolerance_is_unattended_s():
+    assert label(cand(t=10.0 - 30), [GT], S)  # event_t_s - unattended_s: still positive
+    assert label(cand(t=9.9), [GT], S)
+
+
+def test_label_negative_outside_window():
+    assert not label(cand(t=10.0 - 30 - 0.1), [GT], S)
     assert not label(cand(t=100.1), [GT], S)
 
 

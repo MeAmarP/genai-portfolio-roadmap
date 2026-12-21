@@ -73,6 +73,24 @@ Nothing below has been run yet. Each step is meant to be run in order. Do not co
 ### C. Candidates and training data
 
 1. `edgewatch candidates --gt data/work/gt.csv --folds data/work/folds.json --raw data/raw --out data/work/candidates/ --person-model models/yolox_nano.onnx`. Note the positive and negative counts per fold and the watcher recall per dataset. If a fold has no positives, stop and fix the data before going on.
+   **Check the label window on the real data.** A candidate is positive when it matches a GT box and `event_t_s - unattended_s <= t <= event_t_s + unattended_s + event_window_s`. Look at the spread of `t - event_t_s` for the candidates that matched:
+   ```
+   python -I - <<'PY'
+   import json
+   from edgewatch.config import Settings
+   from edgewatch.data.candidates import _matches
+   from edgewatch.data.gt import load_gt
+   from edgewatch.schemas import Candidate
+   s, gt = Settings(), load_gt("data/work/gt.csv")
+   for line in open("data/work/candidates/candidates.jsonl"):
+       r = json.loads(line)
+       c = Candidate.model_validate({k: r[k] for k in ("id", "clip_id", "t", "box", "frame_index")})
+       for g in gt:
+           if _matches(c, g, s):
+               print(f"{g.dataset} {g.clip_id} t - event_t_s = {c.t - g.event_t_s:+.1f} s")
+   PY
+   ```
+   If the offsets bunch against either edge of the window, the GT times or the window are off; fix them before training.
 2. Start the GPU teacher: `scripts/serve.sh <gpu-7b.gguf> <gpu-7b-mmproj.gguf> 8081` (Qwen2.5-VL 7B class). Then `GPU_LLM_BASE_URL=http://localhost:8081/v1 edgewatch sft-data --candidates data/work/candidates/candidates.jsonl --out data/work/sft/ --spotcheck data/work/sft/spotcheck.csv`.
 3. **Spot-check review.** Open `data/work/sft/spotcheck.csv`, look at each sampled crop against the teacher description, and mark `ok=no` for bad ones. Re-run the same `sft-data` command so rejected rows are dropped.
 
