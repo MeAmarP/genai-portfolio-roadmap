@@ -9,7 +9,7 @@ from pathlib import Path
 from edgewatch.config import Settings
 from edgewatch.data.adapters import DATASETS, convert
 from edgewatch.data.candidates import run_candidates
-from edgewatch.data.folds import make_folds
+from edgewatch.data.folds import make_folds, names_match_fold
 from edgewatch.data.gt import load_gt, write_gt
 from edgewatch.eventlog import EventLog
 from edgewatch.hostinfo import host
@@ -19,6 +19,30 @@ from edgewatch.watcher.persons import OnnxPersonDetector
 from edgewatch.worker import VerifierWorker
 
 EDGE_TIMEOUT_S = 120
+
+
+def fold_check(edge: VlmClient, trained_fold: int | None, skip: bool) -> dict:
+    """served_models (best-effort: None if the server cannot list them) and the trained-fold check, as eval does."""
+    from edgewatch.eval.run import served_models
+
+    try:
+        ids = served_models(edge)
+    except Exception as exc:  # no listing is recorded as null, not a crash
+        print(f"warning: could not list served models: {exc!r}")
+        ids = None
+    check = None
+    if trained_fold is not None:
+        if skip:
+            print("warning: --skip-model-check: not verifying the served model belongs to the trained fold")
+            check = "skipped"
+        elif not names_match_fold(ids, trained_fold):
+            raise ValueError(
+                f"server lists models {ids}, none contains 'fold_{trained_fold}'; "
+                "wrong fold's model loaded? (--skip-model-check for aliased names)"
+            )
+        else:
+            check = "passed"
+    return {"served_models": ids, "trained_fold": trained_fold, "model_check": check}
 
 
 def build_run_meta(settings: Settings, source, clip_id: str, full_frame: bool, tiled: bool, gpu: bool) -> dict:
@@ -147,6 +171,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-gpu", action="store_true")
     r.add_argument("--full-frame", action="store_true")
     r.add_argument("--no-tile", action="store_true")
+    r.add_argument("--cutoff", type=float, help="cascade cutoff (overrides EDGE_CUTOFF); use the fold's CV cutoff")
+    r.add_argument("--trained-fold", type=int, help="fold whose scenes the served edge model held out")
+    r.add_argument("--skip-model-check", action="store_true", help="server model names are aliased")
     g = sub.add_parser("gt", help="normalise dataset ground truth and make scene folds")
     g.add_argument("--raw", default="data/raw")
     g.add_argument("--out", default="data/work/gt.csv")
@@ -219,12 +246,15 @@ def main(argv: list[str] | None = None) -> int:
         return run_gt(Path(args.raw), Path(args.out), Path(args.folds), args.fps)
 
     settings = Settings.from_env()
+    if args.cutoff is not None:
+        settings = settings.model_copy(update={"cutoff": args.cutoff})
     source: str | int = int(args.source) if args.source.isdigit() else args.source
+    edge = VlmClient(settings.edge_tier(), timeout_s=EDGE_TIMEOUT_S)
+    checked = fold_check(edge, args.trained_fold, args.skip_model_check)  # raises before anything is written
     log = EventLog(args.log)
-    meta = build_run_meta(settings, source, args.clip_id, args.full_frame, not args.no_tile, not args.no_gpu)
+    meta = build_run_meta(settings, source, args.clip_id, args.full_frame, not args.no_tile, not args.no_gpu) | checked
     (Path(args.log).parent / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-    edge = VlmClient(settings.edge_tier(), timeout_s=EDGE_TIMEOUT_S)
     gpu = None if args.no_gpu else VlmClient(settings.gpu_tier(), timeout_s=settings.escalation_timeout_s)
     worker = VerifierWorker(
         edge, gpu, settings, log,

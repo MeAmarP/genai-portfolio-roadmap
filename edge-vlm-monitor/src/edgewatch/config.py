@@ -43,6 +43,7 @@ class Settings(BaseModel):
             gpu_base_url=env.get("GPU_LLM_BASE_URL", d.gpu_base_url),
             gpu_model=env.get("GPU_LLM_MODEL", d.gpu_model),
             api_key=env.get("LLM_API_KEY", d.api_key),
+            cutoff=float(env["EDGE_CUTOFF"]) if env.get("EDGE_CUTOFF") else d.cutoff,
         )
 
     def edge_tier(self) -> TierConfig:

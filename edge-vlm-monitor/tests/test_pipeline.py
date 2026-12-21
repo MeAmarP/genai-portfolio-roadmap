@@ -91,6 +91,62 @@ def test_run_json_records_settings_and_host(tmp_path, monkeypatch):
     assert len(evs) == 1 and evs[0].crop_path.endswith("clip_0.png")
 
 
+class ServedVlm(FakeVlm):
+    served = ["models/fold_2/gguf/model-Q4_K_M.gguf"]
+
+    def __init__(self, tier, client=None, timeout_s=None):
+        super().__init__(tier, client, timeout_s)
+        from types import SimpleNamespace as NS
+        self.client = NS(models=NS(list=lambda: NS(data=[NS(id=i) for i in self.served])))
+
+
+def _run(tmp_path, monkeypatch, vlm, *extra):
+    p = tmp_path / "v.avi"
+    if not p.exists():
+        _make_video(p)
+    monkeypatch.setattr(cli, "VlmClient", vlm)
+    monkeypatch.setattr(cli, "OnnxPersonDetector", lambda path: NoPersons())
+    monkeypatch.setattr(cli.Settings, "from_env", classmethod(lambda cls: cls(unattended_s=3.0)))
+    out = tmp_path / "runs" / "b"
+    rc = cli.main(["run", "--source", str(p), "--clip-id", "clip", "--log", str(out / "events.jsonl"), "--no-gpu", *extra])
+    return rc, out
+
+
+def test_run_cutoff_flag_overrides_settings(tmp_path, monkeypatch):
+    rc, out = _run(tmp_path, monkeypatch, FakeVlm, "--cutoff", "0.35")
+    meta = json.loads((out / "run.json").read_text())
+    assert rc == 0 and meta["settings"]["cutoff"] == 0.35
+    assert meta["served_models"] is None and meta["trained_fold"] is None and meta["model_check"] is None
+
+
+def test_edge_cutoff_env(monkeypatch):
+    monkeypatch.setenv("EDGE_CUTOFF", "0.55")
+    assert Settings.from_env().cutoff == 0.55
+    monkeypatch.delenv("EDGE_CUTOFF")
+    assert Settings.from_env().cutoff == 0.8
+
+
+def test_run_records_served_models_and_passed_fold_check(tmp_path, monkeypatch):
+    rc, out = _run(tmp_path, monkeypatch, ServedVlm, "--trained-fold", "2")
+    meta = json.loads((out / "run.json").read_text())
+    assert rc == 0 and meta["served_models"] == ServedVlm.served
+    assert meta["trained_fold"] == 2 and meta["model_check"] == "passed"
+
+
+def test_run_mismatched_fold_raises_before_writing(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="fold_1"):
+        _run(tmp_path, monkeypatch, ServedVlm, "--trained-fold", "1")
+    assert not (tmp_path / "runs" / "b" / "run.json").exists()
+    with pytest.raises(ValueError, match="fold_1"):  # listing failed: nothing verifies the fold
+        _run(tmp_path, monkeypatch, FakeVlm, "--trained-fold", "1")
+
+
+def test_run_skip_model_check_recorded(tmp_path, monkeypatch):
+    rc, out = _run(tmp_path, monkeypatch, ServedVlm, "--trained-fold", "1", "--skip-model-check")
+    meta = json.loads((out / "run.json").read_text())
+    assert rc == 0 and meta["model_check"] == "skipped" and meta["trained_fold"] == 1
+
+
 X86 = """processor\t: 0
 vendor_id\t: GenuineIntel
 cpu family\t: 6

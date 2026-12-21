@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from pathlib import Path
 from typing import Literal
@@ -13,6 +12,7 @@ from pydantic import BaseModel, model_validator
 
 from edgewatch.config import Settings
 from edgewatch.crops import tile
+from edgewatch.data.folds import names_match_fold
 from edgewatch.hostinfo import host
 from edgewatch.vlm import VlmClient
 
@@ -51,7 +51,7 @@ def _read_jsonl(path: Path) -> list[dict]:
     return out
 
 
-def _served_models(client: VlmClient) -> list[str]:
+def served_models(client: VlmClient) -> list[str]:
     res = client.client.models.list()
     return [m.id for m in getattr(res, "data", res)]
 
@@ -62,9 +62,8 @@ def _check_served_model(config: EvalConfig, client: VlmClient, skip: bool) -> di
     if skip:
         print("warning: --skip-model-check: not verifying the served model belongs to the trained fold")
         return {"served_models": None, "model_check": "skipped"}
-    ids = _served_models(client)
-    pat = re.compile(rf"fold_{config.trained_fold}(?!\d)")
-    if not any(pat.search(i) for i in ids):
+    ids = served_models(client)
+    if not names_match_fold(ids, config.trained_fold):
         raise ValueError(
             f"server lists models {ids}, none contains 'fold_{config.trained_fold}'; "
             "wrong fold's model loaded? (--skip-model-check for aliased names)"
