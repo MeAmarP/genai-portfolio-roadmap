@@ -44,11 +44,14 @@ def extract(clip_path, clip_id: str, settings: Settings, detector) -> list[tuple
     return collector.items
 
 
-def watcher_recall(gt: list[GtEvent], cands: list[Candidate], settings: Settings) -> dict:
+def watcher_recall(gt: list[GtEvent], cands_by_clip: dict[tuple[str, str], list[Candidate]], settings: Settings) -> dict:
+    """Per dataset: share of GT events matched by a candidate on the same (dataset, clip_id)."""
     out: dict[str, dict] = {}
     for dataset in sorted({e.dataset for e in gt}):
         events = [e for e in gt if e.dataset == dataset]
-        matched = sum(any(_matches(c, e, settings) for c in cands) for e in events)
+        matched = sum(
+            any(_matches(c, e, settings) for c in cands_by_clip.get((e.dataset, e.clip_id), [])) for e in events
+        )
         out[dataset] = {"recall": matched / len(events) if events else None, "matched": matched, "n": len(events)}
     return out
 
@@ -57,13 +60,20 @@ def run_candidates(
     gt: list[GtEvent], folds: dict[str, int], raw: Path, out: Path, settings: Settings, detector
 ) -> dict:
     """Write candidates.jsonl, crop/full PNGs and watcher_recall.json under `out`."""
+    owners: dict[str, str] = {}
+    for e in gt:
+        if owners.setdefault(e.clip_id, e.dataset) != e.dataset:
+            raise ValueError(
+                f"clip_id {e.clip_id!r} appears under datasets {owners[e.clip_id]!r} and {e.dataset!r}; "
+                "candidate ids and PNG names would collide"
+            )
     (out / "crops").mkdir(parents=True, exist_ok=True)
     (out / "full").mkdir(parents=True, exist_ok=True)
     clips = sorted({(e.dataset, e.clip_id, e.scene_id) for e in gt})
-    all_cands: list[Candidate] = []
+    by_clip: dict[tuple[str, str], list[Candidate]] = {}
     with (out / "candidates.jsonl").open("w", encoding="utf-8") as f:
         for dataset, clip_id, scene_id in clips:
-            clip_gt = [e for e in gt if e.clip_id == clip_id]
+            clip_gt = [e for e in gt if e.dataset == dataset and e.clip_id == clip_id]
             for cand, frame in extract(clip_source(dataset, clip_id, raw), clip_id, settings, detector):
                 name = cand.id.replace(":", "_") + ".png"
                 context_crop(frame, cand.box, settings.crop_margin, settings.tile_px).save(out / "crops" / name)
@@ -73,7 +83,7 @@ def run_candidates(
                     "crop_path": f"crops/{name}", "full_path": f"full/{name}",
                 }
                 f.write(json.dumps(row) + "\n")
-                all_cands.append(cand)
-    recall = watcher_recall(gt, all_cands, settings)
+                by_clip.setdefault((dataset, clip_id), []).append(cand)
+    recall = watcher_recall(gt, by_clip, settings)
     (out / "watcher_recall.json").write_text(json.dumps(recall, indent=2), encoding="utf-8")
     return recall

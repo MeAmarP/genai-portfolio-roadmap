@@ -118,3 +118,43 @@ def test_cli_candidates_command(tmp_path, monkeypatch):
     rc = cli.main(["candidates", "--gt", str(gt), "--folds", str(folds), "--raw", str(raw), "--out", str(tmp_path / "o")])
     assert rc == 0
     assert (tmp_path / "o" / "candidates.jsonl").exists()
+
+
+def test_label_positive_at_event_time():
+    assert label(cand(t=10.0), [GT], S)
+
+
+def test_label_iou_positive_with_centre_outside():
+    c = cand(box=Box(x=68, y=100, w=60, h=40))  # centre x=98 outside GT x 100..140, IoU 0.39
+    cx = c.box.center()[0]
+    assert cx < GT.box.x
+    assert c.box.iou(GT.box) >= S.match_iou
+    assert label(c, [GT], S)
+
+
+def test_duplicate_clip_id_across_datasets_raises(tmp_path):
+    gt = [
+        GtEvent(dataset="aboda", clip_id="x", scene_id="a", event_t_s=1, box=Box(x=0, y=0, w=5, h=5)),
+        GtEvent(dataset="pets2006", clip_id="x", scene_id="b", event_t_s=1, box=Box(x=0, y=0, w=5, h=5)),
+    ]
+    with pytest.raises(ValueError, match="collide"):
+        run_candidates(gt, {"a": 0, "b": 1}, tmp_path, tmp_path / "o", S, NoPersons())
+
+
+def test_two_clips_two_folds_rows_carry_own_scene_and_fold(tmp_path):
+    raw = tmp_path / "raw"
+    (raw / "aboda").mkdir(parents=True)
+    _video(raw / "aboda" / "video1.avi")
+    _video(raw / "aboda" / "video2.avi")
+    s = Settings(unattended_s=3.0, static_s=5.0, event_window_s=10.0)
+    box = Box(x=60, y=50, w=40, h=40)
+    gt = [
+        GtEvent(dataset="aboda", clip_id="video1", scene_id="aboda_s1", event_t_s=2.0, box=box),
+        GtEvent(dataset="aboda", clip_id="video2", scene_id="aboda_s2", event_t_s=2.0, box=Box(x=0, y=0, w=10, h=10)),
+    ]
+    out = tmp_path / "o"
+    recall = run_candidates(gt, {"aboda_s1": 0, "aboda_s2": 1}, raw, out, s, NoPersons())
+    rows = {json.loads(l)["clip_id"]: json.loads(l) for l in (out / "candidates.jsonl").read_text().splitlines()}
+    assert (rows["video1"]["scene_id"], rows["video1"]["fold"], rows["video1"]["label"]) == ("aboda_s1", 0, True)
+    assert (rows["video2"]["scene_id"], rows["video2"]["fold"], rows["video2"]["label"]) == ("aboda_s2", 1, False)
+    assert recall["aboda"] == {"recall": 0.5, "matched": 1, "n": 2}
