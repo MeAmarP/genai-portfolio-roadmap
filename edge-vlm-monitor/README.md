@@ -79,12 +79,20 @@ Nothing below has been run yet. Each step is meant to be run in order. Do not co
 ### D. Fine-tune and convert (laptop GPU)
 
 1. `scripts/train_folds.sh data/work/sft models` (venv active). It trains one LoRA model per fold into `models/fold_<k>/`.
-2. For each fold: `LLAMA_CPP_DIR=$LLAMA_CPP_DIR scripts/to_gguf.sh <merged_dir_of_fold_k> models/fold_<k>/gguf`. This writes `model-Q4_K_M.gguf`, `model-Q8_0.gguf` and `mmproj-f16.gguf`. Check the merged directory name that `train_folds.sh` printed.
+2. For each fold: `LLAMA_CPP_DIR=$LLAMA_CPP_DIR scripts/to_gguf.sh models/fold_<k>/merged models/fold_<k>/gguf`. This writes `model-Q4_K_M.gguf`, `model-Q8_0.gguf` and `mmproj-f16.gguf`.
 3. **On the first conversion, check that the HF and llama.cpp idefics3 image preprocessing match.** Serve the base SmolVLM-500M GGUF and the merged HF model on the same crop and compare the verdicts. A systematic disagreement means the fine-tune was trained on a different preprocessing than the server applies, and the GGUF numbers are not trustworthy until it is fixed.
 4. Base models: `scripts/fetch_base_gguf.sh` (to `models/base/`). ggml-org publishes only Q8_0 and f16 for SmolVLM 256M and 500M, so make the Q4_K_M files yourself. Download the f16 GGUF and mmproj for each (`SmolVLM-256M-Instruct-f16.gguf`, `SmolVLM-500M-Instruct-f16.gguf`, from `ggml-org/SmolVLM-256M-Instruct-GGUF` and `ggml-org/SmolVLM-500M-Instruct-GGUF`), then:
    `$LLAMA_CPP_DIR/build/bin/llama-quantize models/base/SmolVLM-500M-Instruct-f16.gguf models/base/SmolVLM-500M-Instruct-Q4_K_M.gguf Q4_K_M` (same for 256M).
    The ~2B base (SmolVLM-Instruct) is published as Q4_K_M already. The 7B GPU model and its mmproj you fetch yourself.
-5. Copy `models/fold_<k>/gguf/` and `models/base/` (not the f16 files) to the Pi.
+5. **Copy to the Pi** (replace `pi@pi5.local` and the remote project path). Everything the Pi-side steps read must be there, and paths in `candidates.jsonl` are relative to its directory, so keep the layout:
+   ```
+   R=pi@pi5.local:edge-vlm-monitor
+   rsync -av --exclude '*f16*' models/base/ $R/models/base/
+   for k in 0 1 2 3; do rsync -av models/fold_$k/gguf/ $R/models/fold_$k/gguf/; done   # one per fold actually trained
+   rsync -av data/work/candidates/ $R/data/work/candidates/    # candidates.jsonl + crops/ + full/ (E, F)
+   rsync -av data/work/gt.csv data/work/folds.json $R/data/work/
+   ```
+   For the end-to-end runs (G), also copy the held-out clips (from the list in G) into the same `data/raw/<dataset>/...` layout on the Pi, e.g. `rsync -av --relative data/raw/pets2006/<clip>.avi $R/` (a CDnet clip is the whole `<video>/input/` directory). The `scripts/fetch_person_model.sh` model is fetched by `pi_setup.sh`.
 
 ### E. Eval configs (per candidate)
 
@@ -93,14 +101,14 @@ Each `edgewatch eval` scores one configuration against a running server. `--tier
 1. **Fine-tuned, per fold k [Pi].** Serve the fold's model: `scripts/serve.sh models/fold_<k>/gguf/model-Q4_K_M.gguf models/fold_<k>/gguf/mmproj-f16.gguf 8080`. Then:
    `edgewatch eval --config ft-500m-crop-single-f<k> --model-label ft-500m --quant Q4_K_M --input crop --fold <k> --trained-fold <k> --tier edge`
    Each fold's eval must hit the server serving that fold's model. The command checks that the served model name contains `fold_<k>` (use `--skip-model-check` only for an aliased server, and note it). Stop the server before serving the next fold. Ablations on the same server: `--input full` (name `ft-500m-full-single-f<k>`) and `--tiled` (name `ft-500m-crop-tiled-f<k>`), with the same `--fold`/`--trained-fold`.
-2. **Base models [Pi].** For each of SmolVLM-256M (Q8_0, Q4_K_M), 500M (Q8_0, Q4_K_M) and ~2B (Q4_K_M): serve it on 8080, then
+2. **Base models [Pi].** For each of SmolVLM-256M (Q8_0, Q4_K_M), 500M (Q8_0, Q4_K_M) and ~2B (Q4_K_M): serve it on 8080 with `scripts/serve.sh <model>.gguf <mmproj>.gguf 8080`, then
    `edgewatch eval --config base-500m-q4-crop-single --model-label base-500m --quant Q4_K_M --input crop --tier edge`
-   Use a distinct `--config` name, `--model-label` (`base-256m`, `base-500m`, `base-2b`) and `--quant` for each. If the ~2B model is too slow for the whole set on the Pi, run its Pi bench on a sample and its accuracy on the laptop at the same quantisation.
+   The mmproj for the base models is the matching `mmproj-SmolVLM-<size>-Instruct-Q8_0.gguf` (`mmproj-SmolVLM-Instruct-Q8_0.gguf` for the ~2B) that `fetch_base_gguf.sh` put in `models/base/`; the same file serves Q8_0 and Q4_K_M. Use a distinct `--config` name, `--model-label` (`base-256m`, `base-500m`, `base-2b`) and `--quant` for each. If the ~2B model is too slow for the whole set on the Pi, run its Pi bench on a sample and its accuracy on the laptop at the same quantisation.
 3. **GPU model [laptop].** Serve the 7B on 8081, then
-   `edgewatch eval --config gpu-7b-crop-single --model-label gpu-7b --quant Q4_K_M --input crop --tier gpu`
-   (use the quant of the file you actually serve).
+   `GPU_LLM_BASE_URL=http://localhost:8081/v1 edgewatch eval --config gpu-7b-crop-single --model-label gpu-7b --quant Q4_K_M --input crop --tier gpu`
+   (use the quant of the file you actually serve). The URL must be local so the report's local-host rule applies to these rows.
 4. **FP16 500M baseline [laptop].** Serve the f16 base 500M on 8081, then
-   `edgewatch eval --config base-500m-fp16-crop-single --model-label base-500m --quant F16 --input crop --tier gpu`.
+   `GPU_LLM_BASE_URL=http://localhost:8081/v1 edgewatch eval --config base-500m-fp16-crop-single --model-label base-500m --quant F16 --input crop --tier gpu`.
    Repeat for a fine-tuned fold's f16 file if you want the same comparison per fold (add `--fold`/`--trained-fold`).
 
 ### F. Pi benchmarks [Pi]
@@ -142,16 +150,18 @@ PY
    edgewatch run --source <source> --clip-id <clip_id> \
        --log runs/e2e/fold_<k>__<clip_id>/events.jsonl --crops-dir runs/e2e/fold_<k>__<clip_id>/crops
    ```
-3. **Edge-only comparison.** Repeat one fold with `--no-gpu` into `runs/e2e/nogpu_fold_<k>__<clip_id>/`. Run it before the with-GPU runs: the replay builder uses the newest run per clip, and the with-GPU run should be the newest.
+3. **Edge-only comparison.** Repeat one fold with `--no-gpu` into `runs/e2e/nogpu_fold_<k>__<clip_id>/`. Order does not matter: the replay builder prefers a run with the GPU tier over an edge-only run of the same clip.
 4. Do the above for every fold, restarting the edge server with that fold's model each time.
 5. **Webcam smoke test.** `mkdir -p runs/smoke && edgewatch run --source 0 --clip-id webcam-smoke --log runs/smoke/events.jsonl`. Leave a bag in view and check an alert appears. It is outside `runs/e2e` on purpose.
 
 ### H. Report and replay
 
-1. `edgewatch report --runs runs/ --data data/work --out runs/report.md [--cascade-edge ft-500m --cascade-gpu gpu-7b]`. Read `runs/report.md`; look at the skipped-input counts and any "not yet run" cells. Copy the tables you want into this README's results section, with their `n` and CI.
-2. Record the video (section I), upload it, then `edgewatch replay --e2e runs/e2e --report runs/report.json --raw data/raw --gt data/work/gt.csv --out replay/site --video-url <url>`.
-3. Preview with `python -m http.server -d replay/site`. Check that no footage appears for a dataset whose `redistribution` is not `allowed`, and delete `replay/site/media/` before rebuilding after any licence change (stale media is not purged).
-4. Publish `replay/site` as a static Hugging Face Space (`sdk: static`, front matter is in `replay/site/README.md`). This uses your own account: create the Space, push the contents of `replay/site/` (without `media/` unless the licences allow it), and check the page loads. Put the Space URL in this README.
+1. **Copy results back to the laptop.** `edgewatch report` and `replay` must see the Pi runs and the laptop's `runs/eval/gpu-*` and FP16 configs together:
+   `rsync -av pi@pi5.local:edge-vlm-monitor/runs/ runs/` (merges `runs/eval`, `runs/bench`, `runs/e2e`; the config and run names above do not collide). Also copy the Pi's `runs/e2e/*/crops` (included in that command) so replay can show crops.
+2. `edgewatch report --runs runs/ --data data/work --out runs/report.md [--cascade-edge ft-500m --cascade-gpu gpu-7b]`. Read `runs/report.md`; look at the skipped-input counts and any "not yet run" cells. Copy the tables you want into this README's results section, with their `n` and CI.
+3. Record the video (section I), upload it, then `edgewatch replay --e2e runs/e2e --report runs/report.json --raw data/raw --gt data/work/gt.csv --out replay/site --video-url <url>`.
+4. Preview with `python -m http.server -d replay/site`. Check that no footage appears for a dataset whose `redistribution` is not `allowed`, and delete `replay/site/media/` before rebuilding after any licence change (stale media is not purged).
+5. Publish `replay/site` as a static Hugging Face Space (`sdk: static`, front matter is in `replay/site/README.md`). This uses your own account: create the Space, push the contents of `replay/site/` (without `media/` unless the licences allow it), and check the page loads. Put the Space URL in this README.
 
 ### I. Real-hardware video
 
@@ -201,11 +211,11 @@ The datasets are public and small, and no staged recordings were made. After a s
 | CDnet 2014 (intermittent object motion) | http://changedetection.net/ | unknown |
 | AVSS 2007 i-LIDS AB (optional) | https://webspace.eecs.qmul.ac.uk/andrea/avss2007_d.html | unknown |
 
-Citations (check each against the dataset's own preferred citation when you verify its terms):
-- PETS 2006: Ninth IEEE International Workshop on Performance Evaluation of Tracking and Surveillance (PETS 2006) dataset, University of Reading.
-- ABODA: K. Lin, S.-C. Chen, C.-S. Chen, D.-T. Lin and Y.-P. Hung, "Abandoned Object Detection via Temporal Consistency Modeling and Back-Tracing Verification for Visual Surveillance", IEEE Transactions on Information Forensics and Security, 2015.
-- CDnet 2014: Y. Wang, P.-M. Jodoin, F. Porikli, J. Konrad, Y. Benezeth and P. Ishwar, "CDnet 2014: An Expanded Change Detection Benchmark Dataset", CVPR Workshops, 2014.
-- AVSS 2007: i-LIDS abandoned-baggage scenario (Home Office licence required).
+Cite each dataset as its own page requests:
+- PETS 2006: http://www.cvg.reading.ac.uk/PETS2006/data.html
+- ABODA: https://github.com/kevinlin311tw/ABODA
+- CDnet 2014: http://changedetection.net/
+- AVSS 2007 i-LIDS AB (Home Office licence required): https://webspace.eecs.qmul.ac.uk/andrea/avss2007_d.html
 
 **Licence status: every dataset is `unknown`, and `unknown` is treated as forbidden.** Until the terms are checked and recorded, no dataset footage is redistributed: the replay page shows numbers only. Raw footage, crops, weights and GGUF files are never committed.
 

@@ -61,7 +61,7 @@ def ffmpeg_cmd(dataset: str, src: str, start: float, end: float, fps: float, dst
 
 
 def _latest_runs(e2e_dir: Path) -> dict[str, tuple[dict, list[Event]]]:
-    """Newest run per clip_id (by run.json `date`, then run name)."""
+    """Best run per clip_id: a cascade run (run.json `gpu` is a dict) beats an edge-only one, then newest `date`, then run name."""
     best: dict[str, tuple[tuple, dict, list[Event]]] = {}
     for rj in sorted(Path(e2e_dir).glob("*/run.json")):
         meta = json.loads(rj.read_text(encoding="utf-8"))
@@ -69,7 +69,7 @@ def _latest_runs(e2e_dir: Path) -> dict[str, tuple[dict, list[Event]]]:
         if "clip_id" not in meta or not ev_path.exists():
             continue
         evs = [Event.model_validate_json(line) for line in ev_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        key = (meta.get("date") or "", rj.parent.name)
+        key = (isinstance(meta.get("gpu"), dict), meta.get("date") or "", rj.parent.name)
         if meta["clip_id"] not in best or key > best[meta["clip_id"]][0]:
             best[meta["clip_id"]] = (key, meta, evs)
     return {c: (m, e) for c, (_, m, e) in best.items()}

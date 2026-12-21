@@ -94,6 +94,18 @@ def test_clips_json_schema(world):
     assert (world["out"] / "media" / "a.mp4").exists()
 
 
+def test_cascade_run_beats_newer_edge_only_run(world):
+    for name, date, gpu, t in (("run-a-cascade", "2026-01-02", {"model": "gpu", "base_url": "x"}, 77.0),
+                               ("run-a-edgeonly", "2026-03-01", None, 11.0)):
+        d = world["e2e"] / name
+        d.mkdir()
+        (d / "run.json").write_text(json.dumps({"clip_id": "a", "date": date, "gpu": gpu}))
+        (d / "events.jsonl").write_text(json.dumps(ev("a", t)) + "\n")
+    _, _, clips = run(world)
+    a = next(c for c in clips if c["id"] == "a")
+    assert [e["t"] for e in a["events"]] == [77.0]
+
+
 def test_excerpt_window_bounds():
     assert excerpt_window([30.0, 50.0]) == (20.0, 60.0)
     assert excerpt_window([4.0]) == (0.0, 14.0)  # clamped at the start

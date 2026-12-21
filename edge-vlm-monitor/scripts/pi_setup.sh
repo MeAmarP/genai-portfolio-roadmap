@@ -12,7 +12,7 @@ LLAMA_CPP_DIR="${LLAMA_CPP_DIR:-$HOME/llama.cpp}"
 
 echo "== apt packages =="
 sudo apt-get update
-sudo apt-get install -y build-essential cmake git ffmpeg python3-venv curl
+sudo apt-get install -y build-essential cmake git ffmpeg python3-venv curl libcurl4-openssl-dev
 # optional: faster matmul on CPU; not fatal if the package is unavailable
 sudo apt-get install -y libopenblas-dev || echo "libopenblas-dev not installed (optional), continuing"
 
