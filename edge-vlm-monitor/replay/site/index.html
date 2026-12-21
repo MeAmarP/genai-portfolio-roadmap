@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EdgeWatch replay</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>EdgeWatch replay</h1>
+  <p>Recorded alerts from an edge abandoned-object monitor, replayed over dataset excerpts.
+     <button id="about-btn" type="button" aria-expanded="false" aria-controls="about">About these numbers</button></p>
+</header>
+<section id="about" hidden aria-label="About these numbers"></section>
+<main>
+  <nav id="clips" aria-label="Clips"><h2>Clips</h2><ul id="clip-list"></ul></nav>
+  <section id="stage">
+    <p id="notice" role="status">Loading…</p>
+    <div id="viewer" hidden>
+      <h2 id="clip-title"></h2>
+      <div id="player"><video id="video" controls muted playsinline preload="metadata"></video><canvas id="overlay"></canvas></div>
+      <div id="timeline" role="group" aria-label="Alert timeline"></div>
+      <ul id="legend" aria-label="Legend"></ul>
+      <p id="citation"></p>
+      <p class="note">Research use only: dataset footage is shown under its own terms for reproducing this study. Not a security product.</p>
+    </div>
+    <div id="table-view" hidden>
+      <h2 id="table-title"></h2>
+      <p class="warn">footage not redistributable — results only</p>
+      <table id="events-table"></table>
+      <p id="table-citation"></p>
+      <p class="note">Research use only.</p>
+    </div>
+  </section>
+  <aside id="detail" aria-live="polite"><h2>Alert detail</h2><p id="detail-empty">Click a marker or a box to see the crop, both verdicts and timings.</p><div id="detail-body" hidden></div></aside>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

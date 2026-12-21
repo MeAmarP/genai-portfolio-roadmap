@@ -122,6 +122,19 @@ def run_bench_cmd(args) -> int:
     return 0
 
 
+def run_replay_cmd(args) -> int:
+    from edgewatch.replay import build_replay
+
+    rp = Path(args.report)
+    report = json.loads(rp.read_text(encoding="utf-8")) if rp.exists() else None
+    index = {g.clip_id: g.dataset for g in load_gt(args.gt)} if Path(args.gt).exists() else {}
+    s = build_replay(args.e2e, clips_index=index, out=args.out, report=report, raw_dir=args.raw, video_url=args.video_url)
+    print(f"{s['n_clips']} clips ({s['n_clips_with_video']} with footage), {s['n_events']} events -> {args.out}")
+    if s["assumed_fps_clips"]:
+        print(f"!! frame rate ASSUMED (30) for: {', '.join(s['assumed_fps_clips'])}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="edgewatch")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -176,7 +189,16 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--out", default="runs/report.md")
     rp.add_argument("--cascade-edge", default="ft-500m", help="model_label of the edge row (crop, single, Q4_K_M)")
     rp.add_argument("--cascade-gpu", default="gpu-7b", help="model_label of the GPU row")
+    pl = sub.add_parser("replay", help="build the static replay site")
+    pl.add_argument("--e2e", default="runs/e2e")
+    pl.add_argument("--report", default="runs/report.json")
+    pl.add_argument("--raw", default="data/raw")
+    pl.add_argument("--gt", default="data/work/gt.csv")
+    pl.add_argument("--out", default="replay/site")
+    pl.add_argument("--video-url", default=None)
     args = ap.parse_args(argv)
+    if args.cmd == "replay":
+        return run_replay_cmd(args)
     if args.cmd == "report":
         from edgewatch.eval.report import build_report
 
