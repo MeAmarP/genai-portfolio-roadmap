@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from edgewatch.schemas import Box
 
-COLUMNS = ["dataset", "clip_id", "scene_id", "event_t_s", "x", "y", "w", "h"]
+COLUMNS = ["dataset", "clip_id", "scene_id", "event_t_s", "x", "y", "w", "h", "time_basis"]
 
 
 class GtEvent(BaseModel):
@@ -17,6 +17,7 @@ class GtEvent(BaseModel):
     scene_id: str
     event_t_s: float
     box: Box
+    time_basis: str = "measured"  # measured | assumed_fps
 
 
 def write_gt(path: str | Path, events: list[GtEvent]) -> None:
@@ -26,7 +27,7 @@ def write_gt(path: str | Path, events: list[GtEvent]) -> None:
         w = csv.writer(f)
         w.writerow(COLUMNS)
         for e in events:
-            w.writerow([e.dataset, e.clip_id, e.scene_id, e.event_t_s, e.box.x, e.box.y, e.box.w, e.box.h])
+            w.writerow([e.dataset, e.clip_id, e.scene_id, e.event_t_s, e.box.x, e.box.y, e.box.w, e.box.h, e.time_basis])
 
 
 def load_gt(path: str | Path) -> list[GtEvent]:
@@ -36,6 +37,7 @@ def load_gt(path: str | Path) -> list[GtEvent]:
                 dataset=r["dataset"], clip_id=r["clip_id"], scene_id=r["scene_id"],
                 event_t_s=float(r["event_t_s"]),
                 box=Box(x=int(r["x"]), y=int(r["y"]), w=int(r["w"]), h=int(r["h"])),
+                time_basis=r.get("time_basis") or "measured",
             )
             for r in csv.DictReader(f)
         ]

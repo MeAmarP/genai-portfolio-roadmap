@@ -60,18 +60,28 @@ def build_run_meta(settings: Settings, source, clip_id: str, full_frame: bool, t
     }
 
 
-def run_gt(raw: Path, out: Path, folds_path: Path) -> int:
+def run_gt(raw: Path, out: Path, folds_path: Path, fps: float | None = None) -> int:
     settings = Settings.from_env()
     events = []
     for name in DATASETS:
         if not (raw / name).is_dir():
             print(f"{name}: not found under {raw}, skipped")
             continue
-        found = convert(name, raw)
+        try:
+            found = convert(name, raw, fps=fps)
+        except NotImplementedError as exc:
+            print(f"{name}: skipped ({exc})")
+            continue
         print(f"{name}: {len(found)} events, {len({e.scene_id for e in found})} scenes")
+        if any(e.time_basis != "measured" for e in found):
+            print(f"!! {name}: event times are ASSUMED (guessed or overridden frame rate), not measured")
         events += found
     write_gt(out, events)
-    folds = make_folds([e.scene_id for e in events], settings.n_folds, settings.seed)
+    scene_ids = [e.scene_id for e in events]
+    k = min(settings.n_folds, len(set(scene_ids)))
+    if k < settings.n_folds:
+        print(f"!! only {k} scenes: using {k} folds instead of {settings.n_folds}")
+    folds = make_folds(scene_ids, k, settings.seed)
     folds_path.parent.mkdir(parents=True, exist_ok=True)
     folds_path.write_text(json.dumps(folds, indent=2, sort_keys=True), encoding="utf-8")
     return 0
@@ -93,9 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--raw", default="data/raw")
     g.add_argument("--out", default="data/work/gt.csv")
     g.add_argument("--folds", default="data/work/folds.json")
+    g.add_argument("--fps", type=float, help="explicit ABODA frame rate when the .avi cannot give one")
     args = ap.parse_args(argv)
     if args.cmd == "gt":
-        return run_gt(Path(args.raw), Path(args.out), Path(args.folds))
+        return run_gt(Path(args.raw), Path(args.out), Path(args.folds), args.fps)
 
     settings = Settings.from_env()
     source: str | int = int(args.source) if args.source.isdigit() else args.source

@@ -5,7 +5,7 @@ datasets:
   - name: pets2006
     url: http://www.cvg.reading.ac.uk/PETS2006/data.html
     terms_url: http://www.cvg.reading.ac.uk/PETS2006/data.html
-    terms_summary: Research use only per earlier checks; no redistribution grant found. Page not reachable on checked_on.
+    terms_summary: Terms not verified (page unreachable on checked_on); no redistribution grant found.
     redistribution: unknown
     checked_on: 2026-12-21
   - name: aboda
