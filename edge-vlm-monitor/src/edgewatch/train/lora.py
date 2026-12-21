@@ -2,6 +2,9 @@
 
 Loss covers the assistant reply (and its end-of-turn token) only. LoRA targets the language
 model's attention and MLP projections; the vision encoder stays frozen. Needs the `train` extra.
+
+Images are not split: one 512 px crop is one image tile (64 image tokens), the spec's single tile.
+The stock SmolVLM processor would cut it into 4x4 tiles plus a global view (1088 tokens).
 """
 from __future__ import annotations
 
@@ -16,6 +19,14 @@ END_TOKEN = "<end_of_utterance>"
 # full-match regex: language-model projections only (the vision tower also has q/k/v_proj)
 TARGET_REGEX = r".*text_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"
 DEFAULT_BASE = "HuggingFaceTB/SmolVLM-500M-Instruct"
+PROCESSOR_KWARGS = {"do_image_splitting": False, "size": {"longest_edge": 512}}
+
+
+def load_processor(base: str, **kw):
+    """The processor with the training image settings (PROCESSOR_KWARGS); saved next to the merged model."""
+    from transformers import AutoProcessor
+
+    return AutoProcessor.from_pretrained(base, **PROCESSOR_KWARGS, **kw)
 
 
 def load_rows(path: Path) -> list[dict]:
@@ -107,7 +118,7 @@ def train(
     """Fine-tune on sft_dir/fold_<fold>_train.jsonl; returns the merged model dir out/fold_<fold>/merged."""
     import torch
     from peft import LoraConfig, get_peft_model
-    from transformers import AutoModelForImageTextToText, AutoProcessor
+    from transformers import AutoModelForImageTextToText
 
     rows = load_rows(Path(sft_dir) / f"fold_{fold}_train.jsonl")
     fold_dir = Path(out) / f"fold_{fold}"
@@ -121,7 +132,7 @@ def train(
     dtype = torch.bfloat16 if bf16 else torch.float32
     device = "cuda" if use_cuda else "cpu"
 
-    processor = AutoProcessor.from_pretrained(base)
+    processor = load_processor(base)
     model = AutoModelForImageTextToText.from_pretrained(base, dtype=dtype).to(device)
     if hasattr(model, "activation_checkpointing_enable"):  # transformers >= 5 (old name is deprecated)
         model.activation_checkpointing_enable(activation_checkpointing_kwargs={"use_reentrant": False})
@@ -179,6 +190,8 @@ def train(
                 "batch_size": batch_size, "grad_accum": grad_accum, "max_steps": max_steps,
                 "optimizer_steps": steps, "last_loss": last_loss,
                 "dtype": str(dtype).removeprefix("torch."), "gradient_checkpointing": True,
+                "do_image_splitting": PROCESSOR_KWARGS["do_image_splitting"],
+                "image_longest_edge": PROCESSOR_KWARGS["size"]["longest_edge"],
             },
             indent=2,
         )

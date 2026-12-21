@@ -10,10 +10,10 @@ ANSWERS = ['{"abandoned": true, "description": "a black bag"}', '{"abandoned": f
 
 @pytest.fixture(scope="module")
 def processor():
-    from transformers import AutoProcessor
+    from edgewatch.train.lora import load_processor
 
     try:
-        return AutoProcessor.from_pretrained(BASE, local_files_only=True)
+        return load_processor(BASE, local_files_only=True)
     except Exception as e:  # not in the local HF cache
         pytest.skip(f"processor not in local cache: {e}")
 
@@ -51,3 +51,12 @@ def test_collate_masks_non_assistant_tokens(processor, tmp_path):
         assert text.strip() == answer + "<end_of_utterance>"
         assert not (labels[ids == image_id] != -100).any()
         assert not (labels[batch["attention_mask"][i] == 0] != -100).any()
+
+
+def test_one_512_crop_is_one_image_tile(processor, tmp_path):
+    from edgewatch.train.lora import make_collate
+
+    batch = make_collate(processor)([make_row(tmp_path, 0, ANSWERS[0])])
+    assert tuple(batch["pixel_values"].shape) == (1, 1, 3, 512, 512)  # no 4x4 split + global view
+    assert int((batch["input_ids"] == processor.image_token_id).sum()) == 64
+    assert processor.image_processor.do_image_splitting is False
