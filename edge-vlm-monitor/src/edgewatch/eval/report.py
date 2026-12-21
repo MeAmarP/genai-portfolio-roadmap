@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import numpy as np
 
 from edgewatch.config import Settings
+from edgewatch.data.folds import names_match_fold
 from edgewatch.data.gt import GtEvent, load_gt
 from edgewatch.eval.metrics import (
     _counts, _decide, calibration, cutoff_curve, cv_cutoff, per_event, prf, wilson,
@@ -22,6 +23,7 @@ from edgewatch.schemas import Box, Candidate, Event
 NOT_RUN = "not yet run"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0"}
 DERIVED_NOTE = "derived from per-candidate predictions"
+NO_VERIFIED = "no fold-verified runs"
 BASE_PREFIX = ("ft-", "base-")  # fine-tuned label ft-500m is compared with base label base-500m
 DEFAULT_EDGE = {"label": "ft-500m", "quant": "Q4_K_M", "input": "crop", "tiled": False}
 DEFAULT_GPU = {"label": "gpu-7b"}
@@ -346,7 +348,18 @@ def _alert_latency(mode: str, used: list[tuple[str, list[Event]]]) -> list[dict]
     return [{"mode": mode, "decided_by": k[0], "bucket": k[1], **_lat_stats(v)} for k, v in sorted(vals.items())]
 
 
-def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips) -> tuple[list[dict], list[dict]]:
+def _fold_verified(meta: dict, k: int | None) -> bool:
+    """The run's edge server served the model that held out the clip's fold k."""
+    if k is None:
+        return False
+    served = meta.get("served_models")
+    return names_match_fold(served if isinstance(served, list) else None, k) or (
+        meta.get("model_check") == "passed" and meta.get("trained_fold") == k)
+
+
+def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], fold_of: dict[str, int],
+         skips: Skips) -> tuple[list[dict], list[dict]]:
+    """Only fold-verified runs feed the headline metrics and latency; the others are listed and counted."""
     per_mode: dict[str, dict[tuple, tuple]] = {"cascade": {}, "edge-only": {}, "unknown mode": {}}
     run_rows: dict[str, list[dict]] = {"cascade": [], "edge-only": [], "unknown mode": []}
     for rj in sorted((runs / "e2e").glob("*/run.json")):
@@ -371,11 +384,17 @@ def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips
         key = (dataset_of.get(meta["clip_id"], "unknown"), meta["clip_id"])
         alerts = [e for e in evs if e.alert]
         edge_url = meta["edge"].get("base_url") if isinstance(meta.get("edge"), dict) else None
+        fold = fold_of.get(meta["clip_id"])
+        settings = meta.get("settings") if isinstance(meta.get("settings"), dict) else {}
         row = {"run": rj.parent.name, "mode": mode, "clip_id": meta["clip_id"], "date": meta.get("date"), "host": meta.get("host"),
-               "bucket": bucket(meta.get("host"), edge_url),
+               "bucket": bucket(meta.get("host"), edge_url), "fold": fold, "cutoff": settings.get("cutoff"),
+               "fold_verified": _fold_verified(meta, fold),
                "n_events": len(evs), "n_alerts": len(alerts),
                "unverified": sum(e.decided_by == "unverified" for e in alerts),
                "overflow": sum(e.decided_by == "overflow" for e in alerts), "superseded": False}
+        run_rows[mode].append(row)
+        if not row["fold_verified"]:
+            continue
         prev = per_mode[mode].get(key)
         if prev is None or (meta.get("date") or "", rj.parent.name) > prev[0]:
             if prev is not None:
@@ -383,7 +402,6 @@ def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips
             per_mode[mode][key] = ((meta.get("date") or "", rj.parent.name), evs, row)
         else:
             row["superseded"] = True
-        run_rows[mode].append(row)
     out, latency = [], []
     for mode, used in per_mode.items():
         latency += _alert_latency(mode, [(v[2]["bucket"], v[1]) for v in used.values()])
@@ -391,12 +409,17 @@ def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips
             if mode != "unknown mode":
                 out.append({"mode": mode, "status": NOT_RUN})
             continue
+        n_unv = sum(not r["fold_verified"] for r in run_rows[mode])
+        if not used:
+            out.append({"mode": mode, "status": NO_VERIFIED, "runs": run_rows[mode], "n_fold_unverified": n_unv})
+            continue
         events_by_clip = {k: v[1] for k, v in used.items()}
         scoped = [g for g in gt if (g.dataset, g.clip_id) in events_by_clip]  # only clips that were actually run
         m = per_event(events_by_clip, scoped, Settings())
-        out.append({"mode": mode, "status": "ok", "runs": run_rows[mode], "n_alerts": m["n_alerts"],
-                    "duplicates": m["duplicates"], "unverified": sum(r["unverified"] for r in run_rows[mode] if not r["superseded"]),
-                    "overflow": sum(r["overflow"] for r in run_rows[mode] if not r["superseded"]),
+        counted = [r for r in run_rows[mode] if r["fold_verified"] and not r["superseded"]]
+        out.append({"mode": mode, "status": "ok", "runs": run_rows[mode], "n_fold_unverified": n_unv,
+                    "n_alerts": m["n_alerts"], "duplicates": m["duplicates"],
+                    "unverified": sum(r["unverified"] for r in counted), "overflow": sum(r["overflow"] for r in counted),
                     **_metric_cells(m, len(events_by_clip))})
     return out, latency
 
@@ -479,6 +502,9 @@ def build_report(runs_dir, out_md, out_json, data_dir="data/work", cascade_edge:
     skips = Skips()
     gt = load_gt(data / "gt.csv") if (data / "gt.csv").exists() else []
     dataset_of = {g.clip_id: g.dataset for g in gt}
+    folds = _read_json(data / "folds.json", skips, "folds.json")
+    folds = folds if isinstance(folds, dict) else {}
+    fold_of = {g.clip_id: folds[g.scene_id] for g in gt if isinstance(folds.get(g.scene_id), int)}
     cand_rows = _read_jsonl(data / "candidates" / "candidates.jsonl", skips, "candidates.jsonl")
     cands = {r["id"]: r for r in cand_rows}
     n_folds = max((r["fold"] for r in cand_rows), default=-1) + 1
@@ -492,7 +518,7 @@ def build_report(runs_dir, out_md, out_json, data_dir="data/work", cascade_edge:
 
     edge_want = dict(DEFAULT_EDGE, label=cascade_edge)
     gpu_want = dict(DEFAULT_GPU, label=cascade_gpu)
-    e2e, e2e_latency = _e2e(runs, gt, dataset_of, skips)
+    e2e, e2e_latency = _e2e(runs, gt, dataset_of, fold_of, skips)
     rep = {
         "caveat": {"n_gt_events": len(gt), "n_scenes": len({g.scene_id for g in gt}), "n_candidates": len(cands)},
         "per_candidate": {"rows": groups if (groups and cands) else [], "status": "ok" if (groups and cands) else NOT_RUN},
@@ -578,7 +604,7 @@ def render_md(rep: dict) -> str:
     rows = []
     for m in rep["per_event"]["e2e"]:
         if m["status"] != "ok":
-            rows.append([m["mode"], NOT_RUN, NOT_RUN, NOT_RUN, "-", "-", "-"])
+            rows.append([m["mode"], m["status"], m["status"], m["status"], "-", "-", "-"])
         else:
             rows.append([m["mode"], fmt_cell(m["precision"]), fmt_cell(m["recall"]), fmt_cell(m["f1"]),
                          str(m["n_alerts"]), str(m["unverified"]), str(m["overflow"])])
@@ -589,11 +615,20 @@ def render_md(rep: dict) -> str:
             rows.append([f"{d['name']} ({d['note']})", fmt_cell(d["precision"]), fmt_cell(d["recall"]), fmt_cell(d["f1"]),
                          str(d["n_alerts"]), "-", "-"])
     L += _table(["mode", "precision", "recall", "F1", "alerts", "unverified", "overflow"], rows)
-    run_rows = [[r["run"], m["mode"], r["clip_id"], str(r["date"] or "-"), str(r["n_alerts"]), str(r["unverified"]),
-                 str(r["overflow"]), "superseded" if r["superseded"] else ""]
-                for m in rep["per_event"]["e2e"] if m["status"] == "ok" for r in m["runs"]]
+    def note(r):
+        return "fold unverified" if not r["fold_verified"] else "superseded" if r["superseded"] else ""
+
+    run_rows = [[r["run"], m["mode"], r["clip_id"], "-" if r["fold"] is None else str(r["fold"]), str(r["date"] or "-"),
+                 "-" if r["cutoff"] is None else f"{r['cutoff']:.2f}", str(r["n_alerts"]), str(r["unverified"]),
+                 str(r["overflow"]), note(r)]
+                for m in rep["per_event"]["e2e"] for r in m.get("runs", [])]
     if run_rows:
-        L += ["### Per run", ""] + _table(["run", "mode", "clip", "date", "alerts", "unverified", "overflow", "note"], run_rows)
+        L += ["### Per run", ""] + _table(["run", "mode", "clip", "fold", "date", "cutoff", "alerts", "unverified", "overflow",
+                                           "note"], run_rows)
+    n_unv = sum(m.get("n_fold_unverified", 0) for m in rep["per_event"]["e2e"])
+    if n_unv:
+        L += [f"Footnote: {n_unv} e2e runs are excluded from the headline as \"fold unverified\": the served model names "
+              "did not contain `fold_<k>` for the clip's fold k, and the run's fold check (`--trained-fold k`) did not pass.", ""]
     L += ["Event cells: n is clips scored, pos is GT events. GPU-only has no e2e mode, so its row is derived.", ""]
     L += ["### Alert latency end to end (with and without escalation)", "",
           "`timings.total_ms` of each alert: from the watcher handing the candidate over to the final decision "
