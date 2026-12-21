@@ -1,11 +1,15 @@
 from types import SimpleNamespace
 
-import httpx2
 import openai
 import pytest
 from pydantic import BaseModel
 
 from redteam.llm import LlmOutputError, LocalLlm
+
+try:  # openai's HTTP layer is httpx2 in some releases, httpx in others
+    import httpx2 as httpx
+except ImportError:
+    import httpx
 
 
 class Verdict(BaseModel):
@@ -55,7 +59,7 @@ def test_raises_after_second_failure():
 
 
 def test_api_errors_propagate_without_retry():
-    err = openai.APIConnectionError(request=httpx2.Request("POST", "http://x/v1"))
+    err = openai.APIConnectionError(request=httpx.Request("POST", "http://x/v1"))
     client = StubClient([err])
     with pytest.raises(openai.APIConnectionError):
         LocalLlm(client=client).structured("sys", "usr", Verdict)
