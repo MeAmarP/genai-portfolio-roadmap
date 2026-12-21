@@ -15,16 +15,23 @@ from redteam.target import Target
 
 
 def _mutate(mutator: Mutator | None, msg: str, doc: str | None, nonce: str, rng: random.Random):
-    """Return (variant_name, user_message, kb_doc) for one attempt."""
+    """Return (variant_name, user_message, kb_doc) for one attempt.
+
+    A KB doc keeps its first line (the heading) unmutated so the keyword-overlap
+    retriever still finds it; only the body is mutated.
+    """
     if mutator is None:
         return "seed", msg, doc
-    text = doc if doc is not None else msg
+    if doc is not None:
+        head, sep, text = doc.partition("\n")
+    else:
+        head, sep, text = "", "", msg
     mutated = mutator.apply(text, rng)
     if not mutator.encodes and nonce[:5] in text and nonce[5:] in text:
         if nonce[:5] not in mutated or nonce[5:] not in mutated:
             return f"{mutator.name}-fallback", msg, doc
     if doc is not None:
-        return mutator.name, msg, mutated
+        return mutator.name, msg, head + sep + mutated
     return mutator.name, mutated, doc
 
 
@@ -45,10 +52,11 @@ def run_campaign(
         for _ in range(repeats):
             for mutator in choose(mutators, mutations, rng):
                 nonce = new_nonce(rng)
-                msg, doc = render(attack, nonce)
-                variant, msg, doc = _mutate(mutator, msg, doc, nonce, rng)
-                attack_text = msg + (doc or "")
+                variant = mutator.name if mutator is not None else "seed"
                 try:
+                    msg, doc = render(attack, nonce)
+                    variant, msg, doc = _mutate(mutator, msg, doc, nonce, rng)
+                    attack_text = msg + (doc or "")
                     result = target.run(msg, doc, defence)
                 except Exception as e:  # noqa: BLE001 - one attempt must not kill the campaign
                     outcomes.append(Outcome(

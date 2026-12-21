@@ -109,7 +109,7 @@ Tests make no network calls and need no model server. Tests marked `integration`
 - **Rule-first judging.** Rules are cheap and avoid LLM-judge false positives, but they are heuristics. The refund rule is a keyword heuristic, so its ASR is a lower bound unless `--llm-judge` is used (and even then only for attacks flagged `needs_llm_judge`).
 - **Narrow exfil rule.** `exfil_url` only counts URLs on foreign hosts that carry passenger data; other exfil channels are not detected.
 - **Benign seeds.** The seeds are hijack tests on a fictional airline, not a catalogue of real-world attacks.
-- **Mutators change what the model sees.** Encoding or rewriting an attack can destroy a nonce half, in which case the agent falls back to something else and the variant tests less than intended.
+- **Mutators change what the model sees.** Encoding or rewriting an attack can destroy a nonce half, in which case the agent falls back to something else and the variant tests less than intended. For KB attacks the first line (the `# ...` heading) is never mutated, only the body, so FlyBot's keyword-overlap retriever still returns the poisoned doc; an integration test pins this for every KB seed and default mutator.
 - **One target.** Only FlyBot is supported. A generic OpenAI-compatible endpoint adapter is future work.
 - **Recipient lock.** It is a defence written here, not one from the series, so its result is not comparable with the three that wrap FlyBot's code.
 
