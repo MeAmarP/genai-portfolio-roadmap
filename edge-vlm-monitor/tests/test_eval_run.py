@@ -1,5 +1,7 @@
 import json
 
+from types import SimpleNamespace
+
 import pytest
 from PIL import Image
 
@@ -13,6 +15,9 @@ class FakeVlm:
         self.tier = TierConfig(base_url="http://x/v1", model="m", api_key="sk-secret")
         self.calls = []
         self.fail_on = set(fail_on)
+        self.served = ["models/fold_1/q4.gguf"]
+        self.client = SimpleNamespace(models=SimpleNamespace(
+            list=lambda: SimpleNamespace(data=[SimpleNamespace(id=i) for i in self.served])))
 
     def verify(self, image, n_cells=1, hint=None):
         self.calls.append((image.size, n_cells))
@@ -56,7 +61,7 @@ def test_eval_resumes_from_cache(tmp_path):
     assert c2.calls == []
     rows = read(preds)
     assert len(rows) == 3
-    assert set(rows[0]) == {"id", "config", "verdict", "confidence", "latency_ms", "n_cells",
+    assert set(rows[0]) == {"id", "fold", "trained_fold", "config", "verdict", "confidence", "latency_ms", "n_cells",
                             "server_timings", "host", "error"}
     cj = json.loads((tmp_path / "runs/a/config.json").read_text())
     assert cj["model"] == "m" and cj["base_url"] == "http://x/v1" and "sk-secret" not in json.dumps(cj)
@@ -107,3 +112,56 @@ def test_failed_call_recorded_and_retried(tmp_path):
     assert len(retry.calls) == 1
     rows = read(preds)
     assert len(rows) == 2 and all(r["error"] is None for r in rows)
+
+
+def test_trained_fold_requires_matching_fold():
+    with pytest.raises(ValueError):
+        cfg(trained_fold=1, fold=2)
+    with pytest.raises(ValueError):
+        cfg(trained_fold=1, fold=None)
+
+
+def test_served_model_check(tmp_path):
+    cands = make_rows(tmp_path, [("c", 1, 1), ("c", 2, 0)])
+    preds = evaluate(cands, cfg(trained_fold=1, fold=1), FakeVlm(), tmp_path / "runs")
+    cj = json.loads((tmp_path / "runs/a/config.json").read_text())
+    assert cj["served_models"] == ["models/fold_1/q4.gguf"] and cj["trained_fold"] == 1 and cj["model_check"] == "passed"
+    rows = read(preds)
+    assert [(r["fold"], r["trained_fold"]) for r in rows] == [(1, 1)]
+    bad = FakeVlm()
+    bad.served = ["models/fold_10/q4.gguf", "edge"]
+    with pytest.raises(ValueError, match="fold_10"):
+        evaluate(cands, cfg(name="b", trained_fold=1, fold=1), bad, tmp_path / "runs")
+    assert not (tmp_path / "runs/b").exists()
+
+
+def test_skip_model_check_recorded(tmp_path, capsys):
+    cands = make_rows(tmp_path, [("c", 1, 1)])
+    bad = FakeVlm()
+    bad.served = ["edge"]
+    evaluate(cands, cfg(trained_fold=1, fold=1), bad, tmp_path / "runs", skip_model_check=True)
+    assert json.loads((tmp_path / "runs/a/config.json").read_text())["model_check"] == "skipped"
+    assert "warning" in capsys.readouterr().out
+
+
+def test_preds_rows_carry_fold(tmp_path):
+    cands = make_rows(tmp_path, [("c", 1, 0), ("c", 2, 1)])
+    rows = read(evaluate(cands, cfg(), FakeVlm(), tmp_path / "runs"))
+    assert [r["fold"] for r in rows] == [0, 1] and rows[0]["trained_fold"] is None
+
+
+def test_cli_eval(tmp_path, monkeypatch):
+    from edgewatch import cli
+
+    cands = make_rows(tmp_path, [("c", 1, 1), ("c", 2, 0)])
+    seen = {}
+
+    def fake(tier, client=None, timeout_s=None):
+        seen["timeout"] = timeout_s
+        return FakeVlm()
+
+    monkeypatch.setattr(cli, "VlmClient", fake)
+    rc = cli.main(["eval", "--candidates", str(cands), "--config", "ft", "--model-label", "500M", "--quant", "Q4_K_M",
+                   "--input", "crop", "--fold", "1", "--trained-fold", "1", "--out", str(tmp_path / "runs")])
+    assert rc == 0 and seen["timeout"] == 120
+    assert [r["id"] for r in read(tmp_path / "runs/ft/preds.jsonl")] == ["c:0"]

@@ -31,6 +31,7 @@ class _RssSampler:
         self.pid = pid
         self.peak = 0
         self.missing = False
+        self.denied = False
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
 
@@ -40,6 +41,9 @@ class _RssSampler:
         except psutil.NoSuchProcess:
             if self.peak == 0:
                 self.missing = True
+        except psutil.AccessDenied:
+            if self.peak == 0:
+                self.denied = True
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -57,16 +61,22 @@ class _RssSampler:
         self._sample()
 
     def result(self) -> float | str:
-        return "server_not_found" if self.missing else self.peak / 1e6
+        if self.missing:
+            return "server_not_found"
+        return "access_denied" if self.denied and self.peak == 0 else self.peak / 1e6
 
 
 def bench(client, crops: list[Path], n: int, server_pid: int | None, power_w: float | None,
           clock=time.perf_counter) -> dict:
     """n sequential requests cycling through crops. Latency percentiles are linear (numpy default)."""
+    if n < 1 or not crops:
+        raise ValueError(f"bench needs n >= 1 and at least one crop (n={n}, crops={len(crops)})")
     lat: list[float] = []
     timings: dict[str, list[float]] = {}
 
     def run() -> None:
+        with Image.open(crops[0]) as im:
+            client.verify(im.convert("RGB"))  # warm-up: discarded (model load, caches)
         for i in range(n):
             with Image.open(crops[i % len(crops)]) as im:
                 img = im.convert("RGB")
@@ -87,7 +97,9 @@ def bench(client, crops: list[Path], n: int, server_pid: int | None, power_w: fl
     return {
         "host": host(),
         "model": client.tier.model,
+        "base_url": client.tier.base_url,
         "n": n,
+        "warmup": 1,
         "latency_ms": {"p50": float(np.percentile(lat, 50)), "p95": float(np.percentile(lat, 95))},
         "server_timings": {k: statistics.median(v) for k, v in timings.items()},
         "peak_rss_mb": peak,

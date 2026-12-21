@@ -98,10 +98,10 @@ def _client(settings: Settings, tier: str) -> VlmClient:
 def run_eval_cmd(args) -> int:
     from edgewatch.eval.run import EvalConfig, evaluate
 
-    config = EvalConfig(name=args.name, model_label=args.model_label, quant=args.quant,
-                        input=args.input, tiled=args.tiled, fold=args.fold)
+    config = EvalConfig(name=args.config, model_label=args.model_label, quant=args.quant,
+                        input=args.input, tiled=args.tiled, fold=args.fold, trained_fold=args.trained_fold)
     client = _client(Settings.from_env(), args.tier)
-    print(evaluate(Path(args.candidates), config, client, Path(args.out)))
+    print(evaluate(Path(args.candidates), config, client, Path(args.out), args.skip_model_check))
     return 0
 
 
@@ -150,12 +150,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--spotcheck")
     e = sub.add_parser("eval", help="score one model configuration on labelled candidates")
     e.add_argument("--candidates", default="data/work/candidates/candidates.jsonl")
-    e.add_argument("--name", required=True)
+    e.add_argument("--config", required=True, help="run name: runs/eval/<config>/")
     e.add_argument("--model-label", required=True)
     e.add_argument("--quant", required=True)
     e.add_argument("--input", choices=["crop", "full"], required=True)
     e.add_argument("--tiled", action="store_true")
     e.add_argument("--fold", type=int)
+    e.add_argument("--trained-fold", type=int, help="fine-tuned run: fold the served model held out (needs --fold)")
+    e.add_argument("--skip-model-check", action="store_true", help="server model names are aliased")
     e.add_argument("--tier", choices=["edge", "gpu"], default="edge")
     e.add_argument("--out", default="runs/eval")
     b = sub.add_parser("bench", help="latency, memory and power against a running llama-server")

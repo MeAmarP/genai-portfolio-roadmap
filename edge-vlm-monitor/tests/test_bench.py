@@ -28,7 +28,7 @@ class FakeVlm:
     def verify(self, image, n_cells=1, hint=None):
         self.n += 1
         self.seen.append(image.size)
-        self.clock.t += self.n / 1000
+        self.clock.t += (self.n - 1) / 1000  # request 1 is the warm-up, then 1..100 ms
         return [Verdict(abandoned=False, description="", confidence=None, model="tiny", latency_ms=0.0,
                         server_timings={"prompt_ms": float(self.n), "predicted_ms": 10.0, "cache_n": 0})]
 
@@ -50,9 +50,9 @@ def test_bench_percentiles(crops):
     assert r["latency_ms"]["p50"] == pytest.approx(50.5)
     assert r["latency_ms"]["p95"] == pytest.approx(95.05)
     assert type(r["latency_ms"]["p50"]) is float
-    assert r["n"] == 100 and r["model"] == "tiny"
-    assert client.seen[:3] == [(4, 4), (6, 6), (4, 4)]
-    assert r["server_timings"]["prompt_ms"] == 50.5 and r["server_timings"]["predicted_ms"] == 10.0
+    assert r["n"] == 100 and r["model"] == "tiny" and r["warmup"] == 1 and r["base_url"] == "http://x/v1"
+    assert client.seen[:4] == [(4, 4), (4, 4), (6, 6), (4, 4)] and len(client.seen) == 101
+    assert r["server_timings"]["prompt_ms"] == 51.5 and r["server_timings"]["predicted_ms"] == 10.0
 
 
 def test_bench_records_host_and_not_measured_power(crops):
@@ -86,3 +86,24 @@ def test_cli_bench_writes_json_with_120s_timeout(tmp_path, crops, monkeypatch):
     data = json.loads(out.read_text())
     assert data["n"] == 3 and data["power_w"] == "not measured"
     assert FakeVlm.timeout == 120
+
+
+def test_bench_rss_access_denied(crops, monkeypatch):
+    import psutil
+
+    from edgewatch.eval import bench as bench_mod
+
+    def deny(pid):
+        raise psutil.AccessDenied()
+
+    monkeypatch.setattr(bench_mod, "_rss_bytes", deny)
+    clock = Clock()
+    assert bench(FakeVlm(clock), crops, 2, 1, None, clock=clock)["peak_rss_mb"] == "access_denied"
+
+
+def test_bench_rejects_bad_args(crops):
+    clock = Clock()
+    with pytest.raises(ValueError):
+        bench(FakeVlm(clock), crops, 0, None, None, clock=clock)
+    with pytest.raises(ValueError):
+        bench(FakeVlm(clock), [], 5, None, None, clock=clock)
