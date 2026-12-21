@@ -297,3 +297,14 @@ def test_unpaired_ft_says_no_pair(tmp_path):
     add_eval(runs, "ft1", rows, label="ft-500m", trained_fold=1, fold=1, model_check="passed")
     md, _ = run_report(tmp_path)
     assert "no base/ft pair found (naming convention ft-X ↔ base-X)" in md
+
+
+def test_cascade_cv_undefined_with_one_fold(tmp_path):
+    rows = make_data(tmp_path / "data", n_folds=1)
+    runs = tmp_path / "runs"
+    add_eval(runs, "ft0", rows, label="ft-500m", trained_fold=0, fold=0, model_check="passed")
+    add_eval(runs, "gpu", rows, label="gpu-7b")
+    md, rep = run_report(tmp_path)
+    assert rep["cascade"]["status"] == "ok" and rep["cascade"]["cv"]["cv"] == "undefined (fewer than 2 folds)"
+    assert rep["cascade"]["cv"]["f1"] is None
+    assert "CV-chosen cutoff: undefined (fewer than 2 folds)" in md

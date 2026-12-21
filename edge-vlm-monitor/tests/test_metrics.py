@@ -187,6 +187,23 @@ def test_cv_cutoff_undefined_f1_counts_as_worst():
     assert r["per_fold_cutoffs"] == {0: 0.0, 1: 0.0} and r["f1"] is None
 
 
+def test_cv_cutoff_skips_empty_fold_indices():
+    rows = [r for r in _rows() if r["fold"] != 1]  # folds 0 and 2 only
+    r = cv_cutoff(rows)
+    assert set(r["per_fold_cutoffs"]) == {0, 2} and r["cv"] == "ok"
+    assert r["n"] == len(rows)
+
+
+def test_cv_cutoff_undefined_with_fewer_than_two_folds():
+    rows = [r for r in _rows() if r["fold"] == 2]
+    r = cv_cutoff(rows)
+    assert r["cv"] == "undefined (fewer than 2 folds)"
+    for k in ("precision", "recall", "f1", "precision_ci", "recall_ci", "f1_ci", "escalation_rate",
+              "per_fold_cutoffs", "median_cutoff"):
+        assert r[k] is None, k
+    assert cv_cutoff([])["cv"] == "undefined (fewer than 2 folds)"
+
+
 # --- calibration -------------------------------------------------------------
 def test_ece_perfect_calibration_zero():
     conf = [1.0, 1.0, 0.5, 0.5]

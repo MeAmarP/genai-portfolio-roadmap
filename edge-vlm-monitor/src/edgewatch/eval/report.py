@@ -279,7 +279,10 @@ def _cascade(groups, cands, edge_want, gpu_want) -> dict:
              "edge_pred": edge["_preds"][i][0], "gpu_pred": gpu["_preds"][i][0], "label": bool(cands[i]["label"])}
             for i in ids]
     cv = cv_cutoff(rows)
-    cv["cells"] = _metric_cells(cv, cv["n"])
+    if cv["cv"] == "ok":
+        cv["cells"] = _metric_cells(cv, cv["n"])
+    else:
+        cv["cells"] = {k: {"status": "undefined", "text": cv["cv"]} for k in ("precision", "recall", "f1")}
     labels = [r["label"] for r in rows]
     curve = cutoff_curve([r["edge_conf"] for r in rows], [r["edge_pred"] for r in rows],
                          [r["gpu_pred"] for r in rows], labels)
@@ -575,9 +578,12 @@ def render_md(rep: dict) -> str:
         L += [f"Edge row `{ca['edge_row'] or ca['requested_edge']}` + GPU row `{ca['gpu_row'] or ca['requested_gpu']}`: {NOT_RUN}", ""]
     else:
         cv = ca["cv"]
-        L += [f"Cascade of `{ca['edge_row']}` and `{ca['gpu_row']}` on {ca['n']} candidates present in both.", "",
-              f"CV-chosen cutoff (leave-one-fold-out): per fold {cv['per_fold_cutoffs']}, median {_num(cv['median_cutoff'], 2)}; "
-              f"escalation rate {_num(cv['escalation_rate'], 2)}.", ""]
+        L += [f"Cascade of `{ca['edge_row']}` and `{ca['gpu_row']}` on {ca['n']} candidates present in both.", ""]
+        if cv["cv"] != "ok":
+            L += [f"CV-chosen cutoff: {cv['cv']}.", ""]
+        else:
+            L += [f"CV-chosen cutoff (leave-one-fold-out): per fold {cv['per_fold_cutoffs']}, median {_num(cv['median_cutoff'], 2)}; "
+                  f"escalation rate {_num(cv['escalation_rate'], 2)}.", ""]
         L += _table(["precision", "recall", "F1"], [[fmt_cell(cv["cells"][k]) for k in ("precision", "recall", "f1")]])
         L += ["Pooled sweep; the CV-chosen cutoff is reported separately.", ""]
 

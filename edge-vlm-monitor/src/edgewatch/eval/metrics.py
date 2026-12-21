@@ -16,6 +16,7 @@ from edgewatch.schemas import Event
 Z = 1.96
 N_BOOT = 1000
 DEFAULT_GRID = np.round(np.arange(0, 1.0001, 0.05), 2)
+CV_UNDEFINED = "undefined (fewer than 2 folds)"
 
 
 def _ratio(num: int, den: int) -> float | None:
@@ -167,14 +168,22 @@ def cutoff_curve(edge_conf, edge_pred, gpu_pred, labels, grid=DEFAULT_GRID) -> l
 
 
 def cv_cutoff(rows: list[dict], seed: int = 0, grid=DEFAULT_GRID) -> dict:
-    """Leave-one-fold-out cutoff choice: maximise F1 on the other folds, apply to the held-out fold."""
-    n_folds = max((r["fold"] for r in rows), default=-1) + 1
+    """Leave-one-fold-out cutoff choice: maximise F1 on the other folds, apply to the held-out fold.
+
+    Fold indices with no rows are skipped. With fewer than 2 non-empty folds there is nothing to
+    hold out against: every CV field is None and ``cv`` says why.
+    """
+    folds = sorted({r["fold"] for r in rows})
+    if len(folds) < 2:
+        out = {k: None for k in _summary(0, 0, 0, None, {}, seed)}
+        return out | {"n": len(rows), "escalation_rate": None, "per_fold_cutoffs": None, "median_cutoff": None,
+                      "cv": CV_UNDEFINED}
     cutoffs: dict[int, float] = {}
     preds: list[bool] = []
     labels: list[bool] = []
     scenes: list[str] = []
     escalated = 0
-    for k in range(n_folds):
+    for k in folds:
         train = [r for r in rows if r["fold"] != k]
         curve = cutoff_curve(
             [r["edge_conf"] for r in train], [r["edge_pred"] for r in train],
@@ -195,6 +204,7 @@ def cv_cutoff(rows: list[dict], seed: int = 0, grid=DEFAULT_GRID) -> dict:
     out["escalation_rate"] = _ratio(escalated, len(preds))
     out["per_fold_cutoffs"] = cutoffs
     out["median_cutoff"] = float(np.median(list(cutoffs.values()))) if cutoffs else None
+    out["cv"] = "ok"
     return out
 
 
