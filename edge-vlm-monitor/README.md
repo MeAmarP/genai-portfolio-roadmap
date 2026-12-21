@@ -34,7 +34,7 @@ flowchart LR
 5. **Edge autonomy.** If the GPU tier is down, slow or returns junk, the Pi alerts anyway, marked `unverified`. The edge never depends on the GPU.
 6. **Event log.** Every decision is a JSONL `Event`, with `decided_by` one of `edge`, `escalated`, `unverified`, `overflow`. All times are video time from the frame timestamp (a live camera uses a monotonic clock). The log feeds the evaluation report and the replay page.
 
-Both tiers are reached only through the `openai` SDK against local `llama-server` instances. There are no hosted APIs. Settings come from environment variables: `EDGE_LLM_BASE_URL`, `EDGE_LLM_MODEL`, `GPU_LLM_BASE_URL`, `GPU_LLM_MODEL`, `LLM_API_KEY`.
+Both tiers are reached only through the `openai` SDK against local `llama-server` instances. There are no hosted APIs. Settings come from environment variables: `EDGE_LLM_BASE_URL`, `EDGE_LLM_MODEL`, `GPU_LLM_BASE_URL`, `GPU_LLM_MODEL`, `LLM_API_KEY`, and `EDGE_CUTOFF` for the cascade cutoff (default 0.8; `edgewatch run --cutoff` overrides it).
 
 ## Install and tests
 
@@ -142,6 +142,12 @@ edgewatch bench --crops data/work/candidates/ --n 50 --server-pid $(pgrep -f lla
 
 ### G. End-to-end runs
 
+The live cascade must use the cutoff tuned by cross-validation, so the per-candidate report comes first.
+
+1. **First report (laptop), for the cutoffs.** With every eval in E done, copy the Pi's results back (`rsync -av pi@pi5.local:edge-vlm-monitor/runs/ runs/`), then `edgewatch report --runs runs/ --data data/work --out runs/report.md`. Read the per-fold cutoffs:
+   `python -I -c 'import json; print(json.load(open("runs/report.json"))["cascade"]["cv"]["per_fold_cutoffs"])'`
+   Fold k's e2e runs use `per_fold_cutoffs[k]` (the key is the fold number as a string), never the median: the median was chosen with fold k's own labels in view. If the report says the CV cutoff is undefined (fewer than 2 folds) there is no tuned cutoff; say which cutoff you used and why.
+
 The held-out clips of fold k are the clips whose scene `folds.json` maps to k. List them:
 
 ```
@@ -161,22 +167,23 @@ PY
 
 (Clips with no ground-truth event are not listed here. Add negative clips by hand if you have them.)
 
-1. **[Pi]** Serve fold k's model on 8080. Start the GPU tier on the laptop (7B on 8081, reachable as `laptop.local`; set `GPU_LLM_BASE_URL` if it is not).
-2. For each held-out clip, one directory per clip, because `run.json` is written next to the log:
+2. **[Pi]** Serve fold k's model on 8080. Start the GPU tier on the laptop (7B on 8081, reachable as `laptop.local`; set `GPU_LLM_BASE_URL` if it is not).
+3. For each held-out clip, one directory per clip, because `run.json` is written next to the log. `<c_k>` is `per_fold_cutoffs[k]` from step 1:
    ```
    mkdir -p runs/e2e/fold_<k>__<clip_id>
-   edgewatch run --source <source> --clip-id <clip_id> \
+   edgewatch run --source <source> --clip-id <clip_id> --cutoff <c_k> --trained-fold <k> \
        --log runs/e2e/fold_<k>__<clip_id>/events.jsonl --crops-dir runs/e2e/fold_<k>__<clip_id>/crops
    ```
-3. **Edge-only comparison.** Repeat one fold with `--no-gpu` into `runs/e2e/nogpu_fold_<k>__<clip_id>/`. Order does not matter: the replay builder prefers a run with the GPU tier over an edge-only run of the same clip.
-4. Do the above for every fold, restarting the edge server with that fold's model each time.
-5. **Webcam smoke test.** `mkdir -p runs/smoke && edgewatch run --source 0 --clip-id webcam-smoke --log runs/smoke/events.jsonl`. Leave a bag in view and check an alert appears. It is outside `runs/e2e` on purpose.
+   `--trained-fold k` checks that the served model name contains `fold_<k>`, as eval does, and `run.json` records `served_models`, `trained_fold`, `model_check` and the cutoff. The report counts an e2e run in its headline only when the served model belongs to the clip's fold; any other run is listed as "fold unverified" and left out. Use `--skip-model-check` only for an aliased server: such a run is recorded as `skipped` and stays "fold unverified".
+4. **Edge-only comparison, on every fold.** For each fold, with that fold's model still served, repeat step 3 with `--no-gpu` into `runs/e2e/nogpu_fold_<k>__<clip_id>/` (same `--cutoff` and `--trained-fold`), so edge-only and cascade are scored on the same clips. Order does not matter: the replay builder prefers a run with the GPU tier over an edge-only run of the same clip.
+5. Do steps 2 to 4 for every fold, restarting the edge server with that fold's model each time.
+6. **Webcam smoke test.** `mkdir -p runs/smoke && edgewatch run --source 0 --clip-id webcam-smoke --log runs/smoke/events.jsonl`. Leave a bag in view and check an alert appears. It is outside `runs/e2e` on purpose.
 
 ### H. Report and replay
 
 1. **Copy results back to the laptop.** `edgewatch report` and `replay` must see the Pi runs and the laptop's `runs/eval/gpu-*` and FP16 configs together:
    `rsync -av pi@pi5.local:edge-vlm-monitor/runs/ runs/` (merges `runs/eval`, `runs/bench`, `runs/e2e`; the config and run names above do not collide). Also copy the Pi's `runs/e2e/*/crops` (included in that command) so replay can show crops.
-2. `edgewatch report --runs runs/ --data data/work --out runs/report.md [--cascade-edge ft-500m --cascade-gpu gpu-7b]`. Read `runs/report.md`; look at the skipped-input counts and any "not yet run" cells. Copy the tables you want into this README's results section, with their `n` and CI.
+2. **Report again**, now with the e2e runs: `edgewatch report --runs runs/ --data data/work --out runs/report.md [--cascade-edge ft-500m --cascade-gpu gpu-7b]`. Read `runs/report.md`; check the per-run table's `cutoff` column matches `per_fold_cutoffs` and no run is "fold unverified"; look at the skipped-input counts and any "not yet run" cells. Copy the tables you want into this README's results section, with their `n` and CI.
 3. Record the video (section I), upload it, then `edgewatch replay --e2e runs/e2e --report runs/report.json --raw data/raw --gt data/work/gt.csv --out replay/site --video-url <url>`.
 4. Preview with `python -m http.server -d replay/site`. Check that no footage appears for a dataset whose `redistribution` is not `allowed`. Each build deletes `replay/site/media/` first, so footage from an earlier build never survives a licence change.
 5. Publish `replay/site` as a static Hugging Face Space (`sdk: static`, front matter is in `replay/site/README.md`). This uses your own account: create the Space, push the contents of `replay/site/` (without `media/` unless the licences allow it), and check the page loads. Put the Space URL in this README.
