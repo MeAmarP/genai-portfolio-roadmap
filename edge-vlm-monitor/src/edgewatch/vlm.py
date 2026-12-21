@@ -35,13 +35,18 @@ class _Tiled(BaseModel):
 
 
 _KEY = re.compile(r'"abandoned"\s*:\s*')
-_STRIP = " \t\r\n\f\v:\""
+_STRIP = " \t\r\n\f\v:\",}"
+
+
+def _is_logprob(lp: Any) -> bool:
+    return isinstance(lp, (int, float)) and not isinstance(lp, bool) and not math.isnan(lp)
 
 
 def confidence_from_logprobs(content_tokens: list | None, item_index: int, value: bool) -> float | None:
     """Probability share of the chosen side at the ``item_index``-th ``abandoned`` value.
 
-    Returns None when logprobs are absent or the value token cannot be located.
+    Returns None when logprobs are absent, the value token cannot be located, or a log-probability
+    there is null or not a number.
     """
     if not content_tokens:
         return None
@@ -60,6 +65,8 @@ def confidence_from_logprobs(content_tokens: list | None, item_index: int, value
         return None
     alts: dict[str, float] = {a.token: a.logprob for a in (chosen.top_logprobs or [])}
     alts.setdefault(chosen.token, chosen.logprob)
+    if not all(_is_logprob(lp) for lp in alts.values()):
+        return None
     sides = {"true": 0.0, "false": 0.0}
     for token, lp in alts.items():
         norm = token.strip(_STRIP)

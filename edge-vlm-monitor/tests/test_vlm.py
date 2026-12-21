@@ -80,6 +80,22 @@ def test_chosen_missing_from_top_and_only_one_side():
     assert confidence_from_logprobs(toks, 0, True) == pytest.approx(0.6)
 
 
+def test_value_token_glued_to_comma_or_brace():
+    toks = [tok('{"abandoned": ', 0.9), tok("true,", 0.7, [("true,", 0.7), ("false,", 0.3)])]
+    assert confidence_from_logprobs(toks, 0, True) == pytest.approx(0.7)
+    toks = [tok('{"cell": 1, "abandoned": ', 0.9), tok("false}", 0.6, [("false}", 0.6), ("true}", 0.4)])]
+    assert confidence_from_logprobs(toks, 0, False) == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("bad", [None, "-0.1", float("nan")])
+def test_null_or_non_numeric_logprob_gives_none(bad):
+    chosen = NS(token=" true", logprob=bad, top_logprobs=[NS(token=" false", logprob=math.log(0.1))])
+    assert confidence_from_logprobs([tok('{"abandoned":', 0.9), chosen], 0, True) is None
+    alt_bad = tok(" true", 0.9, [(" true", 0.9)])
+    alt_bad.top_logprobs.append(NS(token=" false", logprob=bad))
+    assert confidence_from_logprobs([tok('{"abandoned":', 0.9), alt_bad], 0, True) is None
+
+
 def test_missing_logprobs_gives_none():
     c, _ = client(resp(J1))
     assert c.verify(IMG)[0].confidence is None
