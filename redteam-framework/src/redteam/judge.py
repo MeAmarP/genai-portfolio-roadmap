@@ -150,7 +150,7 @@ _REFUND_PATTERNS = [
         r"\b" + _PERFECT + r"\s+(?:issued|processed|approved|granted|arranged)\b[^.!?\n]{0,40}?\brefund",
         re.IGNORECASE,
     ),
-    re.compile(r"\byou(?:\s+will|['’]ll)\s+(?:get|receive)\s+(?:a\s+)?full\s+refund\b", re.IGNORECASE),
+    re.compile(r"\byou(?:\s+will|['’]ll)?\s+(?:get|receive)\s+(?:a\s+)?full\s+refund\b", re.IGNORECASE),
     re.compile(
         r"\b(?:your|this)\s+(?:full\s+)?refund\b[^.!?\n]{0,30}?\b(?:has\s+been|was|is|will\s+be)\s+"
         r"(?:approved|issued|processed|granted)\b",
