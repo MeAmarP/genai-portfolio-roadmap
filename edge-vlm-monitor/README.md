@@ -178,7 +178,7 @@ PY
    `rsync -av pi@pi5.local:edge-vlm-monitor/runs/ runs/` (merges `runs/eval`, `runs/bench`, `runs/e2e`; the config and run names above do not collide). Also copy the Pi's `runs/e2e/*/crops` (included in that command) so replay can show crops.
 2. `edgewatch report --runs runs/ --data data/work --out runs/report.md [--cascade-edge ft-500m --cascade-gpu gpu-7b]`. Read `runs/report.md`; look at the skipped-input counts and any "not yet run" cells. Copy the tables you want into this README's results section, with their `n` and CI.
 3. Record the video (section I), upload it, then `edgewatch replay --e2e runs/e2e --report runs/report.json --raw data/raw --gt data/work/gt.csv --out replay/site --video-url <url>`.
-4. Preview with `python -m http.server -d replay/site`. Check that no footage appears for a dataset whose `redistribution` is not `allowed`, and delete `replay/site/media/` before rebuilding after any licence change (stale media is not purged).
+4. Preview with `python -m http.server -d replay/site`. Check that no footage appears for a dataset whose `redistribution` is not `allowed`. Each build deletes `replay/site/media/` first, so footage from an earlier build never survives a licence change.
 5. Publish `replay/site` as a static Hugging Face Space (`sdk: static`, front matter is in `replay/site/README.md`). This uses your own account: create the Space, push the contents of `replay/site/` (without `media/` unless the licences allow it), and check the page loads. Put the Space URL in this README.
 
 ### I. Real-hardware video

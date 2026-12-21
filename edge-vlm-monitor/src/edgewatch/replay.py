@@ -16,6 +16,7 @@ import cv2
 
 from edgewatch.data.clips import clip_source
 from edgewatch.data.licenses import DEFAULT_PATH, load_licenses, redistribution_allowed
+from edgewatch.eval.report import DEFAULT_EDGE
 from edgewatch.schemas import Event
 
 NOT_RUN = "not yet run"
@@ -100,7 +101,8 @@ def build_summary(report: dict | None, n_clips: int, n_video: int, n_events: int
     casc = report.get("cascade") or {}
     esc = (casc.get("cv") or {}).get("escalation_rate") if casc.get("status") == "ok" else None
     pi = next((r["pi"]["p50"] for r in report.get("bench", {}).get("rows", [])
-               if r.get("pi") and r.get("label") == casc.get("requested_edge") and isinstance(r["pi"].get("p50"), (int, float))), None)
+               if r.get("pi") and r.get("label") == casc.get("requested_edge") and r.get("quant") == DEFAULT_EDGE["quant"]
+               and isinstance(r["pi"].get("p50"), (int, float))), None)
     hosts = report.get("sources", {}).get("hosts") or []
     return {
         "cascade_per_event_f1": f1 or NOT_RUN,
@@ -118,9 +120,13 @@ def build_summary(report: dict | None, n_clips: int, n_video: int, n_events: int
 def build_replay(e2e_dir, licenses=DEFAULT_PATH, clips_index: dict[str, str] | None = None, out="replay/site",
                  report: dict | None = None, raw_dir="data/raw", video_url: str | None = None,
                  runner=subprocess.run, prober=probe) -> dict:
-    """`clips_index` maps clip_id -> dataset; a clip missing from it is treated as forbidden."""
+    """`clips_index` maps clip_id -> dataset; a clip missing from it is treated as forbidden.
+
+    `out/media` is deleted first, so only footage allowed by this build's licences is left.
+    """
     out = Path(out)
     media = out / "media"
+    shutil.rmtree(media, ignore_errors=True)  # never keep footage from an earlier build (licences may have changed)
     reg = load_licenses(licenses)
     clips, assumed = [], []
     runs = _latest_runs(Path(e2e_dir))

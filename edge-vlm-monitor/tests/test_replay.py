@@ -134,8 +134,8 @@ def test_summary_from_report(world):
     report = {"per_event": {"e2e": [{"mode": "edge-only", "status": "ok", "f1": {"value": 0.1}},
                                     {"mode": "cascade", "status": "ok", "f1": f1}]},
               "cascade": {"status": "ok", "requested_edge": "ft-500m", "cv": {"escalation_rate": 0.25}},
-              "bench": {"rows": [{"label": "ft-500m", "pi": None, "laptop": {"p50": 9}},
-                                 {"label": "ft-500m", "pi": {"p50": 812.0}, "laptop": None}]},
+              "bench": {"rows": [{"label": "ft-500m", "quant": "Q4_K_M", "pi": None, "laptop": {"p50": 9}},
+                                 {"label": "ft-500m", "quant": "Q4_K_M", "pi": {"p50": 812.0}, "laptop": None}]},
               "sources": {"hosts": [{"machine": "aarch64", "node": "pi", "cpu": "A76"}]},
               "caveat": {"n_gt_events": 7, "n_scenes": 3, "n_candidates": 40}}
     s, _, _ = run(world, report=report, video_url="http://v")
@@ -151,3 +151,42 @@ def test_cli_replay(world, tmp_path, capsys):
                  "--gt", str(tmp_path / "none.csv"), "--out", str(out), "--video-url", "http://v"]) == 0
     assert json.loads((out / "data" / "summary.json").read_text())["video_url"] == "http://v"
     assert "0 with footage" in capsys.readouterr().out
+
+
+def test_stale_media_purged_before_build(world):
+    stale = world["out"] / "media" / "x.mp4"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"old")
+    (world["out"] / "media" / "crops" / "b").mkdir(parents=True)
+    (world["out"] / "media" / "crops" / "b" / "000.png").write_bytes(b"old")
+    world["index"]["x"] = "aboda"  # x is now a forbidden dataset
+    d = world["e2e"] / "run-x"
+    d.mkdir()
+    (d / "run.json").write_text(json.dumps({"clip_id": "x", "date": "2026-01-01"}))
+    (d / "events.jsonl").write_text(json.dumps(ev("x", 5.0)) + "\n")
+    _, _, clips = run(world)
+    assert not stale.exists()
+    assert not (world["out"] / "media" / "crops" / "b").exists()
+    assert next(c for c in clips if c["id"] == "x")["video"] is None
+    assert (world["out"] / "media" / "a.mp4").exists()  # allowed footage is rebuilt
+
+
+def test_crops_withheld_for_unknown_and_unindexed_clips(world, tmp_path):
+    crop = tmp_path / "real_crop.png"
+    crop.write_bytes(b"png")
+    for clip in ("c", "d"):  # c: licence unknown; d: not in the clips index
+        (world["e2e"] / f"run-{clip}" / "events.jsonl").write_text(json.dumps(ev(clip, 8.0, crop=str(crop))) + "\n")
+    _, runner, clips = run(world)
+    by = {c["id"]: c for c in clips}
+    for clip in ("c", "d"):
+        assert by[clip]["events"][0]["crop"] is None and by[clip]["video"] is None
+        assert not (world["out"] / "media" / "crops" / clip).exists()
+    assert len(runner.calls) == 1  # only the allowed clip a
+
+
+def test_summary_pi_latency_matches_label_and_quant(world):
+    report = {"cascade": {"status": "ok", "requested_edge": "ft-500m", "cv": {}},
+              "bench": {"rows": [{"label": "ft-500m", "quant": "Q8_0", "pi": {"p50": 999.0}},
+                                 {"label": "ft-500m", "quant": "Q4_K_M", "pi": {"p50": 812.0}}]}}
+    s, _, _ = run(world, report=report)
+    assert s["pi_p50_latency_ms"] == 812.0
