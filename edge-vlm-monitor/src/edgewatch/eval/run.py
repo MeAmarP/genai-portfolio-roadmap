@@ -76,7 +76,7 @@ def _check_config(path: Path, config: EvalConfig, client: VlmClient, served: dic
     full = config.model_dump() | {"model": client.tier.model, "base_url": client.tier.base_url} | served
     if path.exists():
         if json.loads(path.read_text(encoding="utf-8")) != full:
-            raise ValueError(f"{path} exists with a different config; use a new --name so caches are not mixed")
+            raise ValueError(f"{path} exists with a different config; use a new --config so caches are not mixed")
     else:
         path.write_text(json.dumps(full, indent=2, sort_keys=True), encoding="utf-8")
     return full

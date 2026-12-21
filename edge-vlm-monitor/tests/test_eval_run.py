@@ -70,7 +70,7 @@ def test_eval_resumes_from_cache(tmp_path):
 def test_config_mismatch_raises(tmp_path):
     cands = make_rows(tmp_path, [("c", 1, 0)])
     evaluate(cands, cfg(), FakeVlm(), tmp_path / "runs")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="new --config"):
         evaluate(cands, cfg(quant="Q8_0"), FakeVlm(), tmp_path / "runs")
 
 
