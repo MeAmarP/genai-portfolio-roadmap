@@ -29,7 +29,7 @@ def teacher(**kw):
 
 def make_candidates(tmp_path, n=20, n_folds=4, labels=None):
     d = tmp_path / "cands"
-    (d / "crops").mkdir(parents=True)
+    (d / "crops").mkdir(parents=True, exist_ok=True)
     rows = []
     for i in range(n):
         Image.new("RGB", (8, 8)).save(d / "crops" / f"c{i}.png")
@@ -145,3 +145,51 @@ def test_cli_sft_data_wires_args(tmp_path, monkeypatch, capsys):
     assert cli.main(["sft-data", "--candidates", "c.jsonl", "--out", "o"]) == 0
     assert seen["model"] == "bigm" and seen["spot"] is None and seen["timeout"] == 20.0
     assert "skipped 2" in capsys.readouterr().out
+
+
+def test_cache_miss_when_label_flips(tmp_path):
+    c = make_candidates(tmp_path, n=2, labels=[True, True])
+    out = tmp_path / "o"
+    export(c, out, teacher(text="first")[0])
+    make_candidates(tmp_path, n=2, labels=[False, True])
+    client, fake = teacher(text="second")
+    export(c, out, client)
+    assert len(fake.calls) == 1 and "HAS NOT" in fake.calls[0]["messages"][-1]["content"][1]["text"]
+    rows = {r["id"]: r for r in lines(out / "all_train.jsonl")}
+    assert json.loads(rows["clip:0"]["messages"][2]["content"][0]["text"]) == {"abandoned": False, "description": "second"}
+    assert "first" in rows["clip:1"]["messages"][2]["content"][0]["text"]
+
+
+def test_torn_cache_line_tolerated(tmp_path):
+    c = make_candidates(tmp_path, n=2)
+    out = tmp_path / "o"
+    export(c, out, teacher()[0])
+    with (out / "descriptions.jsonl").open("a", encoding="utf-8") as f:
+        f.write('{"id": "clip:1", "lab')
+    client, fake = teacher()
+    r = export(c, out, client)
+    assert r["rows"] == 2 and fake.calls == []
+    assert all(json.loads(x) for x in (out / "descriptions.jsonl").read_text(encoding="utf-8").splitlines())
+
+
+def test_reviewed_sheet_not_overwritten_on_plain_rerun(tmp_path, capsys):
+    c = make_candidates(tmp_path)
+    out = tmp_path / "o"
+    export(c, out, teacher()[0])
+    sheet = out / "spotcheck.csv"
+    reviewed = sheet.read_text(encoding="utf-8").replace(",\n", ",yes\n", 1)
+    assert reviewed != sheet.read_text(encoding="utf-8")
+    sheet.write_text(reviewed, encoding="utf-8")
+    export(c, out, teacher()[0])
+    assert sheet.read_text(encoding="utf-8") == reviewed
+    assert "left untouched" in capsys.readouterr().out
+
+
+def test_sft_assistant_text_roundtrips_inference_schema(tmp_path):
+    from edgewatch.vlm import _Single
+
+    c = make_candidates(tmp_path, n=2, labels=[False, True])
+    export(c, tmp_path / "o", teacher()[0])
+    for row, want in zip(lines(tmp_path / "o" / "all_train.jsonl"), [False, True]):
+        v = _Single.model_validate_json(row["messages"][2]["content"][0]["text"])
+        assert v.abandoned is want and v.description

@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image
 
 from edgewatch.prompts import DESCRIBE_SCHEMA, SYSTEM_PROMPT, describe_text, user_text
-from edgewatch.vlm import VlmClient, _data_uri
+from edgewatch.vlm import VlmClient, image_data_uri
 
 SPOT_FRACTION = 0.1
 SPOT_COLUMNS = ["id", "crop_path", "label", "description", "ok"]
@@ -22,7 +22,7 @@ def teacher_describe(client: VlmClient, crop: Image.Image, label: bool) -> str:
             {
                 "role": "user",
                 "content": [
-                    {"type": "image_url", "image_url": {"url": _data_uri(crop)}},
+                    {"type": "image_url", "image_url": {"url": image_data_uri(crop)}},
                     {"type": "text", "text": describe_text(label)},
                 ],
             }
@@ -55,16 +55,34 @@ def to_sft_row(row: dict, description: str, base: Path) -> dict:
     }
 
 
-def _read_jsonl(path: Path) -> list[dict]:
+def _read_jsonl(path: Path, tolerant: bool = False) -> list[dict]:
+    """Read JSONL; `tolerant` skips undecodable lines (a half-written last line of a cache)."""
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            if not tolerant:
+                raise
+    return out
 
 
 def describe_all(rows: list[dict], base: Path, out: Path, client: VlmClient) -> tuple[dict[str, str], int]:
     """Describe every row, caching in out/descriptions.jsonl. Returns (descriptions, skipped)."""
     cache_path = out / "descriptions.jsonl"
-    cached = {r["id"]: r["description"] for r in _read_jsonl(cache_path)}
+    entries = _read_jsonl(cache_path, tolerant=True)
+    # rewrite so a torn last line cannot glue itself to the next appended entry
+    cache_path.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
+    # the description is conditioned on the label: an entry for a different label is a miss
+    latest = {e["id"]: e for e in entries}
+    cached = {i: e["description"] for i, e in latest.items() if "label" in e}
+    labels = {i: e["label"] for i, e in latest.items() if "label" in e}
+    wanted = {r["id"]: r["label"] for r in rows}
+    cached = {i: d for i, d in cached.items() if labels[i] == wanted.get(i)}
     skipped = 0
     with cache_path.open("a", encoding="utf-8") as f:
         for row in rows:
@@ -78,7 +96,7 @@ def describe_all(rows: list[dict], base: Path, out: Path, client: VlmClient) -> 
                 skipped += 1
                 continue
             cached[row["id"]] = desc
-            f.write(json.dumps({"id": row["id"], "description": desc}) + "\n")
+            f.write(json.dumps({"id": row["id"], "label": row["label"], "description": desc}) + "\n")
             f.flush()
     return cached, skipped
 
@@ -99,6 +117,11 @@ def rejected_ids(path: Path) -> set[str]:
         return {r["id"] for r in csv.DictReader(f) if (r.get("ok") or "").strip().lower() == "no"}
 
 
+def _has_review(path: Path) -> bool:
+    with path.open(encoding="utf-8", newline="") as f:
+        return any((r.get("ok") or "").strip() for r in csv.DictReader(f))
+
+
 def export(candidates: Path, out: Path, client: VlmClient, spotcheck: Path | None = None) -> dict:
     base = candidates.parent
     out.mkdir(parents=True, exist_ok=True)
@@ -111,7 +134,11 @@ def export(candidates: Path, out: Path, client: VlmClient, spotcheck: Path | Non
         dropped = sum(r["id"] in bad for r in kept)
         kept = [r for r in kept if r["id"] not in bad]
     else:
-        write_spotcheck(out / "spotcheck.csv", kept, descriptions)  # never clobber a reviewed sheet
+        sheet = out / "spotcheck.csv"
+        if sheet.exists() and _has_review(sheet):
+            print(f"{sheet} already has reviewed rows; left untouched")
+        else:
+            write_spotcheck(sheet, kept, descriptions)
     n_folds = max((r["fold"] for r in rows), default=-1) + 1
     sft = [(r, to_sft_row(r, descriptions[r["id"]], base)) for r in kept]
 

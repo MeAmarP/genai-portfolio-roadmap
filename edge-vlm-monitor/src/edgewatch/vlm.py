@@ -82,7 +82,7 @@ def _timings(resp: Any) -> dict | None:
     return dict(t) if isinstance(t, dict) else None
 
 
-def _data_uri(image: Image.Image) -> str:
+def image_data_uri(image: Image.Image) -> str:
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
@@ -103,7 +103,7 @@ class VlmClient:
             {
                 "role": "user",
                 "content": [
-                    {"type": "image_url", "image_url": {"url": _data_uri(image)}},
+                    {"type": "image_url", "image_url": {"url": image_data_uri(image)}},
                     {"type": "text", "text": user_text(n_cells, hint)},
                 ],
             },
