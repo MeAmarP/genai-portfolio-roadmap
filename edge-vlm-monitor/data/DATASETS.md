@@ -45,3 +45,11 @@ fallback is unneeded.
 
 ## Counts
 Counts: not yet run (no real downloads on this machine).
+
+## Candidates
+Run: `edgewatch candidates --gt data/work/gt.csv --folds data/work/folds.json --raw data/raw --out data/work/candidates/`.
+Clips: pets2006/aboda = `<raw>/<dataset>/**/<clip_id>.{avi,mp4,mpg,mpeg,mov,mkv}` (video location for PETS is assumed);
+cdnet_iom = `<video>/input/in%06d.jpg` image sequence. Label rule (`data.candidates.label`): same clip,
+`event_t_s <= t <= event_t_s + unattended_s + event_window_s`, and IoU >= `match_iou` or candidate centre inside the GT box.
+Outputs: `candidates.jsonl`, `crops/`, `full/`, `watcher_recall.json` (per dataset recall, matched, n).
+Positive/negative counts per fold and watcher recall: not yet run.

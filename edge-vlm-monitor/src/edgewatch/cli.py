@@ -9,8 +9,9 @@ from pathlib import Path
 
 from edgewatch.config import Settings
 from edgewatch.data.adapters import DATASETS, convert
+from edgewatch.data.candidates import run_candidates
 from edgewatch.data.folds import make_folds
-from edgewatch.data.gt import write_gt
+from edgewatch.data.gt import load_gt, write_gt
 from edgewatch.eventlog import EventLog
 from edgewatch.pipeline import run_source
 from edgewatch.vlm import VlmClient
@@ -87,6 +88,22 @@ def run_gt(raw: Path, out: Path, folds_path: Path, fps: float | None = None) -> 
     return 0
 
 
+def run_candidates_cmd(gt_path: Path, folds_path: Path, raw: Path, out: Path, person_model: str) -> int:
+    settings = Settings.from_env()
+    gt = load_gt(gt_path)
+    folds = json.loads(folds_path.read_text(encoding="utf-8"))
+    n_folds = max(folds.values()) + 1  # from folds.json: the gt command may have clamped settings.n_folds
+    recall = run_candidates(gt, folds, raw, out, settings, OnnxPersonDetector(person_model))
+    rows = [json.loads(line) for line in (out / "candidates.jsonl").read_text(encoding="utf-8").splitlines()]
+    for k in range(n_folds):
+        in_fold = [r for r in rows if r["fold"] == k]
+        pos = sum(r["label"] for r in in_fold)
+        print(f"fold {k}: {pos} positive, {len(in_fold) - pos} negative")
+    for name, r in recall.items():
+        print(f"{name}: watcher recall {r['matched']}/{r['n']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="edgewatch")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -104,7 +121,15 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--out", default="data/work/gt.csv")
     g.add_argument("--folds", default="data/work/folds.json")
     g.add_argument("--fps", type=float, help="explicit ABODA frame rate when the .avi cannot give one")
+    c = sub.add_parser("candidates", help="run the watcher over gt clips and label candidates")
+    c.add_argument("--gt", default="data/work/gt.csv")
+    c.add_argument("--folds", default="data/work/folds.json")
+    c.add_argument("--raw", default="data/raw")
+    c.add_argument("--out", default="data/work/candidates/")
+    c.add_argument("--person-model", default="models/yolox_nano.onnx")
     args = ap.parse_args(argv)
+    if args.cmd == "candidates":
+        return run_candidates_cmd(Path(args.gt), Path(args.folds), Path(args.raw), Path(args.out), args.person_model)
     if args.cmd == "gt":
         return run_gt(Path(args.raw), Path(args.out), Path(args.folds), args.fps)
 
