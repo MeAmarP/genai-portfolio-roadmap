@@ -10,18 +10,24 @@ _DECAY = 4
 
 
 class StaticRegionDetector:
-    """Finds regions that stay foreground in a slow model but are absorbed by a fast one."""
+    """Finds regions that stay foreground in a slow model but are absorbed by a fast one.
+
+    When ``long_lr`` is None it is derived as ``0.1 / (hold_s * fps)``: MOG2
+    absorbs a static object after roughly 0.1/lr frames, so a static object keeps
+    being reported for about ``hold_s`` seconds. An explicit ``long_lr`` overrides.
+    """
 
     def __init__(
         self,
         fps: float,
         static_s: float,
-        long_lr: float = 0.0005,
+        long_lr: float | None = None,
         short_lr: float = 0.01,
         min_area: int = 400,
+        hold_s: float = 300.0,
     ):
         self.threshold = static_s * fps
-        self.long_lr = long_lr
+        self.long_lr = long_lr if long_lr is not None else 0.1 / (hold_s * fps)
         self.short_lr = short_lr
         self.min_area = min_area
         self._long = cv2.createBackgroundSubtractorMOG2(detectShadows=False)

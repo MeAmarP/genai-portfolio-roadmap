@@ -52,3 +52,11 @@ def test_short_stay_not_static():
     # (which only starts once the short model absorbs the object) is < threshold.
     out = _run([(150, 100)] * (ABSORB_FRAMES + STATIC_FRAMES // 2))
     assert out == []
+
+
+def test_static_object_held_past_unattended_window():
+    # default hold_s (300 s): still reported at ABSORB + 50 + 600 frames
+    # (= 68 s of video at 10 fps, past the 30 s unattended window).
+    out = _run([(150, 100)] * (ABSORB_FRAMES + STATIC_FRAMES + 600))
+    assert len(out) == 1
+    assert out[0].iou(Box(x=150, y=100, w=30, h=30)) >= 0.5
