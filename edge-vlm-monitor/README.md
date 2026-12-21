@@ -91,8 +91,8 @@ Nothing below has been run yet. Each step is meant to be run in order. Do not co
    PY
    ```
    If the offsets bunch against either edge of the window, the GT times or the window are off; fix them before training.
-2. Start the GPU teacher: `scripts/serve.sh <gpu-7b.gguf> <gpu-7b-mmproj.gguf> 8081` (Qwen2.5-VL 7B class). Then `GPU_LLM_BASE_URL=http://localhost:8081/v1 edgewatch sft-data --candidates data/work/candidates/candidates.jsonl --out data/work/sft/ --spotcheck data/work/sft/spotcheck.csv`.
-3. **Spot-check review.** Open `data/work/sft/spotcheck.csv`, look at each sampled crop against the teacher description, and mark `ok=no` for bad ones. Re-run the same `sft-data` command so rejected rows are dropped.
+2. Start the GPU teacher: `scripts/serve.sh <gpu-7b.gguf> <gpu-7b-mmproj.gguf> 8081` (Qwen2.5-VL 7B class). Then `GPU_LLM_BASE_URL=http://localhost:8081/v1 edgewatch sft-data --candidates data/work/candidates/candidates.jsonl --out data/work/sft/`. It writes `fold_<k>_train.jsonl` per fold and the sheet `data/work/sft/spotcheck.csv`.
+3. **Spot-check review.** Open `data/work/sft/spotcheck.csv`, look at each sampled crop against the teacher description, and mark `ok=no` for bad ones. Re-run the `sft-data` command with `--spotcheck data/work/sft/spotcheck.csv` added, so rejected rows are dropped.
 
 ### D. Fine-tune and convert (laptop GPU)
 

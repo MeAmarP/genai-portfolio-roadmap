@@ -44,11 +44,17 @@ def lines(p):
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
 
 
+def sft_rows(out):
+    """Every exported row once (union of the per-fold files), sorted by id."""
+    rows = {x["id"]: x for p in sorted(out.glob("fold_*_train.jsonl")) for x in lines(p)}
+    return [rows[k] for k in sorted(rows)]
+
+
 def test_label_comes_from_gt_not_teacher(tmp_path):
     c = make_candidates(tmp_path, n=4)
     client, fake = teacher()
     export(c, tmp_path / "o", client)
-    for row in lines(tmp_path / "o" / "all_train.jsonl"):
+    for row in sft_rows(tmp_path / "o"):
         answer = json.loads(row["messages"][2]["content"][0]["text"])
         assert answer["abandoned"] is True and "not abandoned" in answer["description"]
     call = fake.calls[0]
@@ -65,7 +71,7 @@ def test_teacher_prompt_states_negative_label():
 def test_assistant_json_key_order_and_row_format(tmp_path):
     c = make_candidates(tmp_path, n=2, labels=[False, True])
     export(c, tmp_path / "o", teacher()[0])
-    row = lines(tmp_path / "o" / "all_train.jsonl")[0]
+    row = sft_rows(tmp_path / "o")[0]
     text = row["messages"][2]["content"][0]["text"]
     assert list(json.loads(text)) == ["abandoned", "description"]
     assert text.startswith('{"abandoned": false')
@@ -83,7 +89,8 @@ def test_fold_k_excludes_fold_k_scenes(tmp_path):
         ids = [x["id"] for x in lines(tmp_path / "o" / f"fold_{k}_train.jsonl")]
         assert ids and all(by_id[i]["fold"] != k for i in ids)
         assert len(ids) == 15
-    assert len(lines(tmp_path / "o" / "all_train.jsonl")) == 20
+    assert len(sft_rows(tmp_path / "o")) == 20
+    assert not (tmp_path / "o" / "all_train.jsonl").exists()  # a pooled file would be a leakage trap
 
 
 def test_spotcheck_rejections_dropped(tmp_path):
@@ -104,7 +111,7 @@ def test_spotcheck_rejections_dropped(tmp_path):
     r = export(c, out, client, spotcheck=sheet)
     assert fake.calls == []  # descriptions cached
     assert r["dropped"] == 1
-    ids = {x["id"] for x in lines(out / "all_train.jsonl")}
+    ids = {x["id"] for x in sft_rows(out)}
     assert recs[0]["id"] not in ids and recs[1]["id"] in ids and len(ids) == 19
     assert all(recs[0]["id"] != x["id"] for k in range(4) for x in lines(out / f"fold_{k}_train.jsonl"))
     assert sheet.read_text(encoding="utf-8").count("No") == 1  # reviewed sheet untouched
@@ -155,7 +162,7 @@ def test_cache_miss_when_label_flips(tmp_path):
     client, fake = teacher(text="second")
     export(c, out, client)
     assert len(fake.calls) == 1 and "HAS NOT" in fake.calls[0]["messages"][-1]["content"][1]["text"]
-    rows = {r["id"]: r for r in lines(out / "all_train.jsonl")}
+    rows = {r["id"]: r for r in sft_rows(out)}
     assert json.loads(rows["clip:0"]["messages"][2]["content"][0]["text"]) == {"abandoned": False, "description": "second"}
     assert "first" in rows["clip:1"]["messages"][2]["content"][0]["text"]
 
@@ -190,6 +197,15 @@ def test_sft_assistant_text_roundtrips_inference_schema(tmp_path):
 
     c = make_candidates(tmp_path, n=2, labels=[False, True])
     export(c, tmp_path / "o", teacher()[0])
-    for row, want in zip(lines(tmp_path / "o" / "all_train.jsonl"), [False, True]):
+    for row, want in zip(sft_rows(tmp_path / "o"), [False, True]):
         v = _Single.model_validate_json(row["messages"][2]["content"][0]["text"])
         assert v.abandoned is want and v.description
+
+
+def test_missing_spotcheck_path_writes_sheet_and_continues(tmp_path, capsys):
+    c = make_candidates(tmp_path)
+    out = tmp_path / "o"
+    r = export(c, out, teacher()[0], spotcheck=out / "spotcheck.csv")
+    assert r["rows"] == 20 and r["dropped"] == 0
+    assert (out / "spotcheck.csv").exists()
+    assert "does not exist" in capsys.readouterr().out

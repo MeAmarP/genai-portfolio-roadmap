@@ -129,6 +129,9 @@ def export(candidates: Path, out: Path, client: VlmClient, spotcheck: Path | Non
     descriptions, skipped = describe_all(rows, base, out, client)
     kept = [r for r in rows if r["id"] in descriptions]
     dropped = 0
+    if spotcheck is not None and not Path(spotcheck).exists():
+        print(f"{spotcheck} does not exist yet; writing a fresh spot-check sheet instead")
+        spotcheck = None
     if spotcheck is not None:
         bad = rejected_ids(spotcheck)
         dropped = sum(r["id"] in bad for r in kept)
@@ -145,7 +148,6 @@ def export(candidates: Path, out: Path, client: VlmClient, spotcheck: Path | Non
     def dump(name: str, items: list[dict]) -> None:
         (out / name).write_text("".join(json.dumps(i) + "\n" for i in items), encoding="utf-8")
 
-    dump("all_train.jsonl", [s for _, s in sft])
     for k in range(n_folds):
         dump(f"fold_{k}_train.jsonl", [s for r, s in sft if r["fold"] != k])
     return {"rows": len(sft), "folds": n_folds, "skipped": skipped, "dropped": dropped}
