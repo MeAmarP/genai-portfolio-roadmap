@@ -67,7 +67,7 @@ class _RssSampler:
 
 
 def bench(client, crops: list[Path], n: int, server_pid: int | None, power_w: float | None,
-          clock=time.perf_counter) -> dict:
+          clock=time.perf_counter, *, model_label: str | None = None, quant: str | None = None) -> dict:
     """n sequential requests cycling through crops. Latency percentiles are linear (numpy default)."""
     if n < 1 or not crops:
         raise ValueError(f"bench needs n >= 1 and at least one crop (n={n}, crops={len(crops)})")
@@ -97,6 +97,8 @@ def bench(client, crops: list[Path], n: int, server_pid: int | None, power_w: fl
     return {
         "host": host(),
         "model": client.tier.model,
+        "model_label": model_label,
+        "quant": quant,
         "base_url": client.tier.base_url,
         "n": n,
         "warmup": 1,

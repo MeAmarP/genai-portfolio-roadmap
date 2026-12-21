@@ -14,7 +14,9 @@ import numpy as np
 
 from edgewatch.config import Settings
 from edgewatch.data.gt import GtEvent, load_gt
-from edgewatch.eval.metrics import calibration, cutoff_curve, cv_cutoff, per_event, prf
+from edgewatch.eval.metrics import (
+    _counts, _decide, calibration, cutoff_curve, cv_cutoff, per_event, prf, wilson,
+)
 from edgewatch.schemas import Box, Candidate, Event
 
 NOT_RUN = "not yet run"
@@ -34,24 +36,54 @@ def bucket(host: dict | None, base_url: str | None) -> str:
     return "pi" if (host or {}).get("machine") == "aarch64" else "laptop"
 
 
-def _read_json(path: Path):
+def Skips_lines(counts: dict) -> list[str]:
+    return [f"{n} {kind.replace('_', ' ')} skipped in {src}"
+            for src, d in sorted(counts.items()) for kind, n in sorted(d.items())]
+
+
+class Skips:
+    """Counts of input the report could not use, per source, so bad data is never dropped silently."""
+
+    def __init__(self) -> None:
+        self.counts: dict[str, dict[str, int]] = {}
+
+    def add(self, source: str, kind: str) -> None:
+        d = self.counts.setdefault(source, {})
+        d[kind] = d.get(kind, 0) + 1
+
+
+
+def _read_json(path: Path, skips: Skips, source: str):
+    if not path.exists():
+        return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
+        skips.add(source, "unreadable_json_files")
         return None
 
 
-def _read_jsonl(path: Path) -> list[dict]:
+def _read_jsonl(path: Path, skips: Skips, source: str) -> list[dict]:
     out = []
+    if not path.exists():
+        return out
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
+        skips.add(source, "unreadable_json_files")
         return out
     for line in lines:
+        if not line.strip():
+            continue
         try:
-            out.append(json.loads(line))
-        except json.JSONDecodeError:
-            pass
+            row = json.loads(line)
+        except ValueError:
+            skips.add(source, "malformed_lines")
+            continue
+        if isinstance(row, dict):
+            out.append(row)
+        else:
+            skips.add(source, "malformed_lines")
     return out
 
 
@@ -105,13 +137,20 @@ def _name(g: dict) -> str:
 
 # ---------- per-candidate ----------
 
-def _load_evals(runs: Path) -> list[dict]:
+CONFIG_KEYS = ("name", "model_label", "quant", "input", "tiled")
+
+
+def _load_evals(runs: Path, skips: Skips) -> list[dict]:
     out = []
     for cfg_path in sorted((runs / "eval").glob("*/config.json")):
-        cfg = _read_json(cfg_path)
-        if not isinstance(cfg, dict):
+        cfg = _read_json(cfg_path, skips, "eval config.json")
+        if cfg is None:
             continue
-        out.append({"cfg": cfg, "preds": _read_jsonl(cfg_path.parent / "preds.jsonl"), "dir": cfg_path.parent})
+        if not isinstance(cfg, dict) or any(k not in cfg for k in CONFIG_KEYS):
+            skips.add("eval config.json", "configs_missing_keys")
+            continue
+        out.append({"cfg": cfg, "dir": cfg_path.parent,
+                    "preds": _read_jsonl(cfg_path.parent / "preds.jsonl", skips, "eval preds.jsonl")})
     return out
 
 
@@ -150,6 +189,8 @@ def _score_group(g: dict, cands: dict[str, dict], n_folds: int) -> None:
     for e in sorted(usable, key=lambda e: e["cfg"]["name"]):
         tf = e["cfg"].get("trained_fold")
         for r in e["preds"]:
+            if "id" not in r:
+                continue
             if r["id"] not in cands or (tf is not None and r.get("fold") != tf):
                 continue
             if r.get("error") is not None or not r.get("verdict"):
@@ -185,11 +226,15 @@ def _eval_latency(groups: list[dict]) -> dict:
     return {"rows": rows}
 
 
-def _load_bench(runs: Path, labels: set[str], label_of_model: dict[str, set[str]]) -> dict:
+def _load_bench(runs: Path, skips: Skips) -> dict:
+    """Label/quant come only from explicit keys in the bench JSON; there is no inference."""
     rows, unattr = [], []
     for p in sorted((runs / "bench").glob("*.json")):
-        b = _read_json(p)
+        b = _read_json(p, skips, "bench json")
+        if b is None:
+            continue
         if not isinstance(b, dict):
+            skips.add("bench json", "unreadable_json_files")
             continue
         lat = b.get("latency_ms") or {}
         m = {"p50": lat.get("p50", b.get("p50")), "p95": lat.get("p95", b.get("p95")), "n": b.get("n"),
@@ -197,11 +242,9 @@ def _load_bench(runs: Path, labels: set[str], label_of_model: dict[str, set[str]
         if m["rss_mb"] is None:
             m["rss_mb"] = "not measured"
         where = bucket(b.get("host"), b.get("base_url"))
-        label = b.get("model_label") or (p.stem if p.stem in labels else None)
-        if label is None and len(label_of_model.get(b.get("model"), ())) == 1:
-            label = next(iter(label_of_model[b["model"]]))
-        row = {"file": p.name, "model": b.get("model"), "label": label, "host": b.get("host"),
-               "base_url": b.get("base_url"), "bucket": where, "date": _mtime(p),
+        row = {"file": p.name, "model": b.get("model"), "label": b.get("model_label") or "unlabelled",
+               "labelled": bool(b.get("model_label") and b.get("quant")), "quant": b.get("quant"),
+               "host": b.get("host"), "base_url": b.get("base_url"), "bucket": where, "date": _mtime(p),
                "pi": m if where == "pi" else None, "laptop": m if where == "laptop" else None}
         rows.append(row)
         if where == "unattributed":
@@ -225,7 +268,8 @@ def _pick(groups: list[dict], want: dict) -> dict | None:
 
 def _cascade(groups, cands, edge_want, gpu_want) -> dict:
     edge, gpu = _pick(groups, edge_want), _pick(groups, gpu_want)
-    out = {"edge_row": edge and _name(edge), "gpu_row": gpu and _name(gpu), "status": NOT_RUN}
+    out = {"edge_row": edge and _name(edge), "gpu_row": gpu and _name(gpu), "status": NOT_RUN,
+           "requested_edge": edge_want["label"], "requested_gpu": gpu_want["label"]}
     if not edge or not gpu:
         return out
     ids = sorted(set(edge["_preds"]) & set(gpu["_preds"]))
@@ -237,10 +281,15 @@ def _cascade(groups, cands, edge_want, gpu_want) -> dict:
     cv = cv_cutoff(rows)
     cv["cells"] = _metric_cells(cv, cv["n"])
     labels = [r["label"] for r in rows]
+    curve = cutoff_curve([r["edge_conf"] for r in rows], [r["edge_pred"] for r in rows],
+                         [r["gpu_pred"] for r in rows], labels)
+    for pt in curve:  # counts for the Wilson CIs: same decision rule as the sweep
+        res = [_decide(r["edge_conf"], r["edge_pred"], r["gpu_pred"], pt["cutoff"])[0] for r in rows]
+        tp, fp, fn = _counts(res, labels)
+        pt.update(tp=tp, fp=fp, fn=fn, precision_ci=wilson(tp, tp + fp), recall_ci=wilson(tp, tp + fn))
     out.update(
         status="ok", n=len(ids), cv=cv,
-        curve=cutoff_curve([r["edge_conf"] for r in rows], [r["edge_pred"] for r in rows],
-                           [r["gpu_pred"] for r in rows], labels),
+        curve=curve,
         calibration=calibration([r["edge_conf"] for r in rows], [r["edge_pred"] == r["label"] for r in rows]),
     )
     return out
@@ -271,23 +320,31 @@ def _derived_events(groups, cands, gt, dataset_of) -> list[dict]:
     return out
 
 
-def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str]) -> list[dict]:
-    per_mode: dict[str, dict[tuple, tuple]] = {"cascade": {}, "edge-only": {}}
-    run_rows: dict[str, list[dict]] = {"cascade": [], "edge-only": []}
+def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips) -> list[dict]:
+    per_mode: dict[str, dict[tuple, tuple]] = {"cascade": {}, "edge-only": {}, "unknown mode": {}}
+    run_rows: dict[str, list[dict]] = {"cascade": [], "edge-only": [], "unknown mode": []}
     for rj in sorted((runs / "e2e").glob("*/run.json")):
-        meta = _read_json(rj)
+        meta = _read_json(rj, skips, "e2e run.json")
+        if meta is None:
+            continue
         if not isinstance(meta, dict) or "clip_id" not in meta:
+            skips.add("e2e run.json", "runs_missing_clip_id")
             continue
         evs = []
-        for r in _read_jsonl(rj.parent / "events.jsonl"):
+        for r in _read_jsonl(rj.parent / "events.jsonl", skips, "e2e events.jsonl"):
             try:
                 evs.append(Event.model_validate(r))
             except ValueError:
-                pass
-        mode = "edge-only" if (meta.get("no_gpu") or meta.get("gpu") is None) else "cascade"
+                skips.add("e2e events.jsonl", "invalid_events")
+        if meta.get("no_gpu") or ("gpu" in meta and meta["gpu"] is None):
+            mode = "edge-only"
+        elif isinstance(meta.get("gpu"), dict):
+            mode = "cascade"
+        else:
+            mode = "unknown mode"
         key = (dataset_of.get(meta["clip_id"], "unknown"), meta["clip_id"])
         alerts = [e for e in evs if e.alert]
-        row = {"run": rj.parent.name, "clip_id": meta["clip_id"], "date": meta.get("date"), "host": meta.get("host"),
+        row = {"run": rj.parent.name, "mode": mode, "clip_id": meta["clip_id"], "date": meta.get("date"), "host": meta.get("host"),
                "n_events": len(evs), "n_alerts": len(alerts),
                "unverified": sum(e.decided_by == "unverified" for e in alerts),
                "overflow": sum(e.decided_by == "overflow" for e in alerts), "superseded": False}
@@ -302,7 +359,8 @@ def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str]) -> list[dict
     out = []
     for mode, used in per_mode.items():
         if not run_rows[mode]:
-            out.append({"mode": mode, "status": NOT_RUN})
+            if mode != "unknown mode":
+                out.append({"mode": mode, "status": NOT_RUN})
             continue
         events_by_clip = {k: v[1] for k, v in used.items()}
         scoped = [g for g in gt if (g.dataset, g.clip_id) in events_by_clip]  # only clips that were actually run
@@ -342,21 +400,26 @@ def _ablations(groups: list[dict]) -> list[dict]:
     out = []
     for name, pairs in specs:
         ps = [delta(a, b, t) for a, b, t in pairs()]
-        out.append({"ablation": name, "status": "ok" if ps else NOT_RUN, "pairs": ps})
+        msg = NOT_RUN
+        if not ps and name.startswith("base vs") and any(g["finetuned"] for g in groups):
+            msg = "no base/ft pair found (naming convention ft-X ↔ base-X)"
+        out.append({"ablation": name, "status": "ok" if ps else msg, "pairs": ps})
     return out
 
 
 # ---------- plot ----------
 
 def _plot(groups, bench, out_png: Path) -> dict | None:
-    p50: dict[str, tuple[int, float]] = {}
+    """x only from a bench carrying explicit model_label+quant (Pi rule), joined to (label, quant, crop, single)."""
+    p50: dict[tuple[str, str], tuple[int, float]] = {}
     for r in bench["rows"]:
-        if r["pi"] and r["label"] and r["pi"]["p50"] is not None:
-            cur = p50.get(r["label"])
-            if cur is None or (r["pi"]["n"] or 0) > cur[0]:
-                p50[r["label"]] = (r["pi"]["n"] or 0, r["pi"]["p50"])
-    pts = [{"label": g["label"], "name": _name(g), "x_pi_p50_ms": p50[g["label"]][1], "y_f1": g["metrics"]["f1"]}
-           for g in groups if g["status"] == "ok" and g["label"] in p50 and g["metrics"]["f1"] is not None]
+        if r["pi"] and r["labelled"] and r["pi"]["p50"] is not None:
+            k = (r["label"], r["quant"])
+            if k not in p50 or (r["pi"]["n"] or 0) > p50[k][0]:
+                p50[k] = (r["pi"]["n"] or 0, r["pi"]["p50"])
+    pts = [{"label": g["label"], "name": _name(g), "x_pi_p50_ms": p50[(g["label"], g["quant"])][1], "y_f1": g["metrics"]["f1"]}
+           for g in groups if g["status"] == "ok" and g["input"] == "crop" and not g["tiled"]
+           and (g["label"], g["quant"]) in p50 and g["metrics"]["f1"] is not None]
     if out_png.exists():
         out_png.unlink()  # never leave a stale figure next to a report that says "not yet run"
     if not pts:
@@ -384,36 +447,34 @@ def build_report(runs_dir, out_md, out_json, data_dir="data/work", cascade_edge:
                  cascade_gpu: str = DEFAULT_GPU["label"]) -> dict:
     runs, data = Path(runs_dir), Path(data_dir)
     out_md, out_json = Path(out_md), Path(out_json)
+    skips = Skips()
     gt = load_gt(data / "gt.csv") if (data / "gt.csv").exists() else []
     dataset_of = {g.clip_id: g.dataset for g in gt}
-    cand_rows = _read_jsonl(data / "candidates" / "candidates.jsonl")
+    cand_rows = _read_jsonl(data / "candidates" / "candidates.jsonl", skips, "candidates.jsonl")
     cands = {r["id"]: r for r in cand_rows}
     n_folds = max((r["fold"] for r in cand_rows), default=-1) + 1
-    recall = _read_json(data / "candidates" / "watcher_recall.json") or _read_json(data / "watcher_recall.json")
+    recall = (_read_json(data / "candidates" / "watcher_recall.json", skips, "watcher_recall.json")
+              or _read_json(data / "watcher_recall.json", skips, "watcher_recall.json"))
 
-    groups = _group_evals(_load_evals(runs))
+    groups = _group_evals(_load_evals(runs, skips)) if cands else []  # no candidates: nothing can be scored
     for g in groups:
         _score_group(g, cands, n_folds)
-    labels = {g["label"] for g in groups}
-    label_of_model: dict[str, set[str]] = {}
-    for g in groups:
-        for e in g["_evals"]:
-            label_of_model.setdefault(e["cfg"].get("model"), set()).add(g["label"])
-    bench = _load_bench(runs, labels, label_of_model)
+    bench = _load_bench(runs, skips)
 
     edge_want = dict(DEFAULT_EDGE, label=cascade_edge)
     gpu_want = dict(DEFAULT_GPU, label=cascade_gpu)
     rep = {
         "caveat": {"n_gt_events": len(gt), "n_scenes": len({g.scene_id for g in gt}), "n_candidates": len(cands)},
-        "per_candidate": {"rows": groups if groups else [], "status": "ok" if groups else NOT_RUN},
+        "per_candidate": {"rows": groups if (groups and cands) else [], "status": "ok" if (groups and cands) else NOT_RUN},
         "watcher_recall": {"status": "ok" if recall else NOT_RUN, "datasets": recall or {}},
-        "per_event": {"e2e": _e2e(runs, gt, dataset_of),
+        "per_event": {"e2e": _e2e(runs, gt, dataset_of, skips),
                       "derived": _derived_events(groups, cands, gt, dataset_of) if groups and gt and cands else []},
         "cascade": _cascade(groups, cands, edge_want, gpu_want),
         "bench": bench,
         "eval_latency": _eval_latency(groups),
         "ablations": _ablations(groups),
     }
+    rep["skipped_input"] = skips.counts
     rep["plot"] = _plot(groups, bench, out_md.parent / "quality_vs_speed.png")
     rep["sources"] = _sources(runs, groups, bench, rep["per_event"]["e2e"])
     rep = _clean(rep)
@@ -464,6 +525,7 @@ def render_md(rep: dict) -> str:
          f"({c['n_candidates']} labelled candidates). Intervals are wide; every figure shows its n and a 95% CI.",
          f"> Run dates: {'; '.join(src['dates']) or NOT_RUN}.",
          "> Hosts seen: " + ("; ".join(f"{h['machine']} / {h['node']} / {h['cpu']}" for h in src["hosts"]) or NOT_RUN) + ".",
+         *[f"> **Data problem: {x}.**" for x in Skips_lines(rep["skipped_input"])],
          "> Pi columns hold only measurements from an aarch64 client talking to a local server; anything else is "
          "labelled laptop or unattributed (remote server).", ""]
     L += ["## Per-candidate accuracy", ""]
@@ -493,6 +555,11 @@ def render_md(rep: dict) -> str:
             rows.append([f"{d['name']} ({d['note']})", fmt_cell(d["precision"]), fmt_cell(d["recall"]), fmt_cell(d["f1"]),
                          str(d["n_alerts"]), "-", "-"])
     L += _table(["mode", "precision", "recall", "F1", "alerts", "unverified", "overflow"], rows)
+    run_rows = [[r["run"], m["mode"], r["clip_id"], str(r["date"] or "-"), str(r["n_alerts"]), str(r["unverified"]),
+                 str(r["overflow"]), "superseded" if r["superseded"] else ""]
+                for m in rep["per_event"]["e2e"] if m["status"] == "ok" for r in m["runs"]]
+    if run_rows:
+        L += ["### Per run", ""] + _table(["run", "mode", "clip", "date", "alerts", "unverified", "overflow", "note"], run_rows)
     L += ["Event cells: n is clips scored, pos is GT events. GPU-only has no e2e mode, so its row is derived.", ""]
     L += ["## Watcher recall", ""]
     wr = rep["watcher_recall"]
@@ -505,16 +572,24 @@ def render_md(rep: dict) -> str:
     L += ["## Cutoff curve and cascade", ""]
     ca = rep["cascade"]
     if ca["status"] != "ok":
-        L += [f"Edge row `{ca['edge_row'] or 'ft-500m'}` + GPU row `{ca['gpu_row'] or 'gpu-7b'}`: {NOT_RUN}", ""]
+        L += [f"Edge row `{ca['edge_row'] or ca['requested_edge']}` + GPU row `{ca['gpu_row'] or ca['requested_gpu']}`: {NOT_RUN}", ""]
     else:
         cv = ca["cv"]
         L += [f"Cascade of `{ca['edge_row']}` and `{ca['gpu_row']}` on {ca['n']} candidates present in both.", "",
               f"CV-chosen cutoff (leave-one-fold-out): per fold {cv['per_fold_cutoffs']}, median {_num(cv['median_cutoff'], 2)}; "
               f"escalation rate {_num(cv['escalation_rate'], 2)}.", ""]
         L += _table(["precision", "recall", "F1"], [[fmt_cell(cv["cells"][k]) for k in ("precision", "recall", "f1")]])
-        L += _table(["cutoff", "escalation rate", "F1", "precision", "recall"],
-                    [[f"{p['cutoff']:.2f}"] + [("undefined" if p[k] is None else f"{p[k]:.2f}")
-                                                for k in ("escalation_rate", "f1", "precision", "recall")]
+        L += ["Pooled sweep; the CV-chosen cutoff is reported separately.", ""]
+
+        def ci_cell(p, k):
+            v, ci = p[k], p[k + "_ci"]
+            if v is None:
+                return "undefined"
+            return f"{v:.2f} " + ("[CI undefined]" if ci is None else f"[{ci[0]:.2f}, {ci[1]:.2f}]")
+
+        L += _table(["cutoff", "n", "escalation rate", "F1", "precision", "recall"],
+                    [[f"{p['cutoff']:.2f}", str(p["n"]), "undefined" if p["escalation_rate"] is None else f"{p['escalation_rate']:.2f}",
+                      "undefined" if p["f1"] is None else f"{p['f1']:.2f}", ci_cell(p, "precision"), ci_cell(p, "recall")]
                      for p in ca["curve"]])
         cal = ca["calibration"]
         L += ["### Calibration of edge confidence", "",
@@ -529,9 +604,9 @@ def render_md(rep: dict) -> str:
     else:
         def side(m, k):
             return NOT_RUN if m is None else _num(m[k], 1)
-        L += _table(["bench", "model", "Pi p50 ms", "Pi p95 ms", "Pi RSS MB", "Pi power W",
+        L += _table(["bench", "label / quant", "Pi p50 ms", "Pi p95 ms", "Pi RSS MB", "Pi power W",
                      "laptop p50 ms", "laptop p95 ms", "laptop RSS MB", "laptop power W", "n"],
-                    [[r["file"], str(r["model"]), side(r["pi"], "p50"), side(r["pi"], "p95"), side(r["pi"], "rss_mb"),
+                    [[r["file"], f"{r['label']} {r['quant'] or ''}".strip() if r["labelled"] else f"unlabelled ({r['model']})", side(r["pi"], "p50"), side(r["pi"], "p95"), side(r["pi"], "rss_mb"),
                       side(r["pi"], "power_w"), side(r["laptop"], "p50"), side(r["laptop"], "p95"),
                       side(r["laptop"], "rss_mb"), side(r["laptop"], "power_w"),
                       str((r["pi"] or r["laptop"] or {}).get("n", "-"))] for r in br])
@@ -551,7 +626,7 @@ def render_md(rep: dict) -> str:
     L += ["## Ablation deltas (ΔF1 = first − second)", ""]
     for ab in rep["ablations"]:
         if ab["status"] != "ok":
-            L += [f"- **{ab['ablation']}**: {NOT_RUN}"]
+            L += [f"- **{ab['ablation']}**: {ab['status']}"]
             continue
         L += [f"- **{ab['ablation']}**"]
         for p in ab["pairs"]:

@@ -113,7 +113,8 @@ def run_bench_cmd(args) -> int:
     if not crops:
         print(f"no PNG crops under {crops_dir}")
         return 1
-    result = bench(_client(Settings.from_env(), args.tier), crops, args.n, args.server_pid, args.power_w)
+    result = bench(_client(Settings.from_env(), args.tier), crops, args.n, args.server_pid, args.power_w,
+                   model_label=args.model_label, quant=args.quant)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -166,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--server-pid", type=int)
     b.add_argument("--power-w", type=float)
     b.add_argument("--tier", choices=["edge", "gpu"], default="edge")
+    b.add_argument("--model-label", required=True, help="model_label this bench measures (joins the report plot)")
+    b.add_argument("--quant", required=True)
     b.add_argument("--out", required=True)
     rp = sub.add_parser("report", help="build runs/report.md, report.json and quality_vs_speed.png")
     rp.add_argument("--runs", default="runs/")

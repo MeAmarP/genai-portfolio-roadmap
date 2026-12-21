@@ -82,8 +82,10 @@ def test_cli_bench_writes_json_with_120s_timeout(tmp_path, crops, monkeypatch):
     monkeypatch.setattr(cli, "VlmClient", lambda tier, client=None, timeout_s=None: (
         setattr(FakeVlm, "timeout", timeout_s) or FakeVlm(clock)))
     out = tmp_path / "b" / "x.json"
-    assert cli.main(["bench", "--crops", str(crops[0].parent), "--n", "3", "--out", str(out)]) == 0
+    assert cli.main(["bench", "--crops", str(crops[0].parent), "--n", "3", "--model-label", "ft-500m",
+                     "--quant", "Q4_K_M", "--out", str(out)]) == 0
     data = json.loads(out.read_text())
+    assert data["model_label"] == "ft-500m" and data["quant"] == "Q4_K_M"
     assert data["n"] == 3 and data["power_w"] == "not measured"
     assert FakeVlm.timeout == 120
 
@@ -107,3 +109,10 @@ def test_bench_rejects_bad_args(crops):
         bench(FakeVlm(clock), crops, 0, None, None, clock=clock)
     with pytest.raises(ValueError):
         bench(FakeVlm(clock), [], 5, None, None, clock=clock)
+
+
+def test_cli_bench_requires_label_and_quant(tmp_path, crops):
+    from edgewatch import cli
+
+    with pytest.raises(SystemExit):
+        cli.main(["bench", "--crops", str(crops[0].parent), "--out", str(tmp_path / "x.json")])

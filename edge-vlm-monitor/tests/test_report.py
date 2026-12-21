@@ -187,12 +187,13 @@ def test_ablation_and_cascade_and_plot(tmp_path):
     add_eval(runs, "ft1", rows, label="ft-500m", trained_fold=1, fold=1, model_check="passed")
     add_eval(runs, "gpu", rows, label="gpu-7b", base_url=REMOTE, host=X86)
     add_eval(runs, "full", rows, label="ft-500m", input="full", trained_fold=0, fold=0, model_check="passed")
-    add_bench(runs, "ft-500m", model="edge", p50=300.0)
+    add_bench(runs, "b1", model="edge", p50=300.0, model_label="ft-500m", quant="Q4_K_M")
     md, rep = run_report(tmp_path)
     assert rep["cascade"]["status"] == "ok" and rep["cascade"]["cv"]["n"] == 4
     assert rep["cascade"]["calibration"]["ece"] is not None
     assert (runs / "quality_vs_speed.png").exists()
     assert rep["plot"]["points"][0]["x_pi_p50_ms"] == 300.0
+    assert [p["name"] for p in rep["plot"]["points"]] == ["ft-500m Q4_K_M crop single"]
     crop_vs_full = rep["ablations"][0]
     assert crop_vs_full["pairs"][0]["delta_f1"] is None  # full is incomplete
     # gpu latency was served remotely: never a Pi number
@@ -206,3 +207,93 @@ def test_cli_report(tmp_path):
     rc = main(["report", "--runs", str(tmp_path / "runs"), "--data", str(tmp_path / "data"),
                "--out", str(tmp_path / "runs" / "report.md")])
     assert rc == 0 and (tmp_path / "runs" / "report.json").exists()
+
+
+def test_unlabelled_or_mislabelled_bench_not_plotted(tmp_path):
+    rows = make_data(tmp_path / "data")
+    runs = tmp_path / "runs"
+    add_eval(runs, "base", rows, label="base-500m")
+    add_bench(runs, "base-500m", model="edge")  # file stem and served model match, but no explicit keys
+    add_bench(runs, "other", model="edge", model_label="gpu-7b", quant="Q4_K_M")  # label has no eval row
+    md, rep = run_report(tmp_path)
+    assert rep["plot"] is None and not (runs / "quality_vs_speed.png").exists()
+    assert {r["label"] for r in rep["bench"]["rows"]} == {"unlabelled", "gpu-7b"}
+    assert "unlabelled" in md
+
+
+def test_q8_tiled_full_points_get_no_x_from_q4_crop_bench(tmp_path):
+    rows = make_data(tmp_path / "data")
+    runs = tmp_path / "runs"
+    add_eval(runs, "q4", rows, label="base-500m", quant="Q4_K_M")
+    add_eval(runs, "q8", rows, label="base-500m", quant="Q8_0")
+    add_eval(runs, "tiled", rows, label="base-500m", tiled=True)
+    add_eval(runs, "full", rows, label="base-500m", input="full")
+    add_bench(runs, "b", model_label="base-500m", quant="Q4_K_M")
+    _, rep = run_report(tmp_path)
+    assert [p["name"] for p in rep["plot"]["points"]] == ["base-500m Q4_K_M crop single"]
+
+
+def test_curve_has_n_and_cis_and_label(tmp_path):
+    rows = make_data(tmp_path / "data")
+    runs = tmp_path / "runs"
+    add_eval(runs, "ft0", rows, label="ft-500m", trained_fold=0, fold=0, model_check="passed")
+    add_eval(runs, "ft1", rows, label="ft-500m", trained_fold=1, fold=1, model_check="passed")
+    add_eval(runs, "gpu", rows, label="gpu-7b")
+    md, rep = run_report(tmp_path)
+    pt = rep["cascade"]["curve"][0]
+    assert pt["n"] == 4 and len(pt["precision_ci"]) == 2 and len(pt["recall_ci"]) == 2
+    assert "Pooled sweep; the CV-chosen cutoff is reported separately." in md
+
+
+def test_bad_input_is_counted_and_shown(tmp_path):
+    rows = make_data(tmp_path / "data")
+    runs = tmp_path / "runs"
+    add_eval(runs, "base", rows)
+    with (runs / "eval" / "base" / "preds.jsonl").open("a") as f:
+        f.write("{torn\n")
+    write_json(runs / "eval" / "nokeys" / "config.json", {"name": "nokeys"})
+    (runs / "bench").mkdir()
+    (runs / "bench" / "bad.json").write_text("{nope", encoding="utf-8")
+    (runs / "e2e" / "a").mkdir(parents=True)
+    (runs / "e2e" / "a" / "events.jsonl").write_text('{"alert": true}\n', encoding="utf-8")
+    write_json(runs / "e2e" / "a" / "run.json", {"clip_id": "c0", "gpu": None})
+    md, rep = run_report(tmp_path)
+    s = rep["skipped_input"]
+    assert s["eval preds.jsonl"]["malformed_lines"] == 1
+    assert s["eval config.json"]["configs_missing_keys"] == 1
+    assert s["bench json"]["unreadable_json_files"] == 1
+    assert s["e2e events.jsonl"]["invalid_events"] == 1
+    assert "1 malformed lines skipped in eval preds.jsonl" in md
+
+
+def test_per_run_table_in_markdown(tmp_path):
+    make_data(tmp_path / "data")
+    runs = tmp_path / "runs"
+    cand = {"id": "c0:0", "clip_id": "c0", "t": 40.0, "box": {"x": 10, "y": 10, "w": 20, "h": 20}, "frame_index": 0}
+    ev = {"candidate": cand, "alert": True, "decided_by": "overflow", "timings": {}}
+    (runs / "e2e" / "a").mkdir(parents=True)
+    (runs / "e2e" / "a" / "events.jsonl").write_text(json.dumps(ev) + "\n", encoding="utf-8")
+    write_json(runs / "e2e" / "a" / "run.json", {"clip_id": "c0", "gpu": None, "date": "2026-12-01"})
+    write_json(runs / "e2e" / "u" / "run.json", {"clip_id": "c1", "date": "2026-12-02"})  # no gpu key
+    (runs / "e2e" / "u" / "events.jsonl").write_text("", encoding="utf-8")
+    md, rep = run_report(tmp_path)
+    assert "| a | edge-only | c0 | 2026-12-01 | 1 | 0 | 1 |" in md
+    assert "| u | unknown mode | c1 |" in md
+
+
+def test_missing_candidates_is_not_yet_run_and_requested_labels_shown(tmp_path):
+    runs = tmp_path / "runs"
+    (tmp_path / "data").mkdir()
+    add_eval(runs, "base", [])
+    md, rep = run_report(tmp_path, cascade_edge="my-edge", cascade_gpu="my-gpu")
+    assert rep["per_candidate"]["status"] == "not yet run"
+    assert "my-edge" in md and "my-gpu" in md
+
+
+def test_unpaired_ft_says_no_pair(tmp_path):
+    rows = make_data(tmp_path / "data")
+    runs = tmp_path / "runs"
+    add_eval(runs, "ft0", rows, label="ft-500m", trained_fold=0, fold=0, model_check="passed")
+    add_eval(runs, "ft1", rows, label="ft-500m", trained_fold=1, fold=1, model_check="passed")
+    md, _ = run_report(tmp_path)
+    assert "no base/ft pair found (naming convention ft-X ↔ base-X)" in md
