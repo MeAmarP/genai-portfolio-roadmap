@@ -1,6 +1,7 @@
 """Background verifier: crops, tiles, edge VLM call, cascade decision, event log."""
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 import time
@@ -17,6 +18,7 @@ from edgewatch.schemas import Candidate, Event
 from edgewatch.vlm import VlmClient
 
 _STOP = object()
+log = logging.getLogger(__name__)
 
 
 class VerifierWorker:
@@ -102,11 +104,17 @@ class VerifierWorker:
                     stop = True
                     break
                 batch.append(nxt)
+            logged: set[str] = set()
             try:
-                self._process(batch)
+                self._process(batch, logged)
             except Exception:  # the thread must survive anything
+                log.exception("verifier batch failed; marking unlogged candidates unverified")
                 for item in batch:
-                    self._unverified(item)
+                    if item[0].id not in logged:
+                        try:
+                            self._unverified(item)
+                        except Exception:
+                            log.exception("could not log unverified event for %s", item[0].id)
 
     def _crop(self, frame: np.ndarray, cand: Candidate) -> Image.Image:
         s = self.settings
@@ -114,7 +122,7 @@ class VerifierWorker:
             return full_frame(frame, s.tile_px)
         return context_crop(frame, cand.box, s.crop_margin, s.tile_px)
 
-    def _process(self, batch: list) -> None:
+    def _process(self, batch: list, logged: set[str]) -> None:
         s = self.settings
         t0 = time.monotonic()
         crops = [self._crop(frame, cand) for cand, frame, _ in batch]
@@ -136,6 +144,7 @@ class VerifierWorker:
             if len(verdicts) != len(batch):
                 verdicts = None
         except Exception:
+            log.exception("edge verify failed for %d candidate(s)", len(batch))
             verdicts = None
         edge_ms = (time.monotonic() - t1) * 1000
 
@@ -149,6 +158,7 @@ class VerifierWorker:
                         edge_v, crop, self.gpu, s.cutoff, s.escalation_timeout_s
                     )
                 except Exception:
+                    log.exception("cascade decision failed for %s", cand.id)
                     alert, by, gpu_v, net_ms = True, "unverified", None, 0.0
             self.log.append(
                 Event(
@@ -160,3 +170,4 @@ class VerifierWorker:
                     crop_path=paths[i],
                 )
             )
+            logged.add(cand.id)

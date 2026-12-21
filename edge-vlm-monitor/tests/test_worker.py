@@ -125,3 +125,25 @@ def test_close_without_drain_logs_pending_as_unverified(tmp_path):
     w.close(drain=False)
     evs = read_events(tmp_path / "e.jsonl")
     assert len(evs) == 1 and evs[0].decided_by == "unverified" and evs[0].alert
+
+
+def test_failure_partway_logs_each_candidate_exactly_once(tmp_path):
+    edge = FakeVlm()
+    w, log = _make(tmp_path, edge)
+    real, state = log.append, {"n": 0}
+
+    def flaky(ev):
+        state["n"] += 1
+        if state["n"] == 2:
+            raise OSError("disk hiccup")
+        real(ev)
+
+    log.append = flaky
+    for i in range(3):
+        w.submit(_cand(i), FRAME)
+    w.start()
+    w.close()
+    evs = read_events(tmp_path / "e.jsonl")
+    assert sorted(e.candidate.id for e in evs) == ["clip:0", "clip:1", "clip:2"]
+    by = {e.candidate.id: e.decided_by for e in evs}
+    assert by["clip:0"] == "edge" and by["clip:1"] == "unverified" and by["clip:2"] == "unverified"

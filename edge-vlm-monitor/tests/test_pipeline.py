@@ -74,8 +74,7 @@ def test_run_json_records_settings_and_host(tmp_path, monkeypatch):
     _make_video(p)
     monkeypatch.setattr(cli, "VlmClient", FakeVlm)
     monkeypatch.setattr(cli, "OnnxPersonDetector", lambda path: NoPersons())
-    monkeypatch.setenv("LLM_API_KEY", "sk-secret-123")
-    monkeypatch.setattr(cli.Settings, "from_env", classmethod(lambda cls: cls(unattended_s=3.0)))
+    monkeypatch.setattr(cli.Settings, "from_env", classmethod(lambda cls: cls(unattended_s=3.0, api_key="sk-secret-123")))
     out = tmp_path / "runs" / "a"
     rc = cli.main(["run", "--source", str(p), "--clip-id", "clip", "--log", str(out / "events.jsonl"),
                    "--crops-dir", str(out / "crops"), "--full-frame", "--no-tile"])
@@ -90,3 +89,24 @@ def test_run_json_records_settings_and_host(tmp_path, monkeypatch):
     assert meta["source"] == str(p) and meta["clip_id"] == "clip" and meta["date"]
     evs = read_events(out / "events.jsonl")
     assert len(evs) == 1 and evs[0].crop_path.endswith("clip_0.png")
+
+
+X86 = """processor\t: 0
+vendor_id\t: GenuineIntel
+cpu family\t: 6
+model\t\t: 141
+model name\t: 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz
+"""
+PI5 = """processor\t: 0
+BogoMIPS\t: 108.00
+CPU part\t: 0xd0b
+Hardware\t: BCM2712
+Model\t\t: Raspberry Pi 5 Model B Rev 1.0
+"""
+
+
+def test_parse_cpuinfo():
+    assert cli.parse_cpuinfo(X86) == "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz"
+    assert cli.parse_cpuinfo(PI5) == "Raspberry Pi 5 Model B Rev 1.0"
+    assert cli.parse_cpuinfo("Hardware\t: BCM2712\n") == "BCM2712"
+    assert cli.parse_cpuinfo("model\t: 141\n") is None

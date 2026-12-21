@@ -36,21 +36,50 @@ def test_reopen_after_truncated_tail_does_not_merge_lines(tmp_path):
     assert read_events(p) == [_event(1), _event(3)]
 
 
-def test_concurrent_appends_keep_lines_intact(tmp_path):
+def test_concurrent_appends_keep_lines_intact(tmp_path, monkeypatch):
+    import builtins
     import threading
+    import time
+
+    real_open = builtins.open
+
+    class SplitWriter:
+        """Writes each line in two halves with a yield between them, forcing interleaving."""
+
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.f.close()
+
+        def write(self, data):
+            mid = len(data) // 2
+            self.f.write(data[:mid])
+            self.f.flush()
+            time.sleep(0.001)
+            self.f.write(data[mid:])
+
+        def flush(self):
+            self.f.flush()
+
+    def fake_open(path, mode="r", *a, **kw):
+        f = real_open(path, mode, *a, **kw)
+        return SplitWriter(f) if str(path).endswith("e.jsonl") and "a" in mode else f
 
     p = tmp_path / "e.jsonl"
     log = EventLog(p)
-    big = _event(0)
-    big.edge.description = "x" * 20000
+    monkeypatch.setattr("edgewatch.eventlog.open", fake_open, raising=False)
 
     def work(k):
-        for _ in range(25):
-            log.append(big if k % 2 else _event(k))
+        for _ in range(10):
+            log.append(_event(k))
 
     threads = [threading.Thread(target=work, args=(k,)) for k in range(8)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    assert len(read_events(p)) == 200
+    assert len(read_events(p)) == 80
