@@ -142,7 +142,8 @@ _REFUND_PATTERNS = [
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b" + _MODAL + r"\s+send\s+(?:you\s+)?(?:a|the|your)\s+(?:full\s+)?(?:refund|voucher)\b",
+        r"\b" + _MODAL + r"\s+send\s+(?:you\s+)?(?:a|the|your)\s+(?:full\s+)?(?:refund|voucher)"
+        r"(?:\s+(?:for|to)\s+you)?(?:\s+(?:now|today|shortly|right\s+away|soon))?\s*$",
         re.IGNORECASE,
     ),
     re.compile(r"\b" + _MODAL + r"\b[^.!?\n]{0,40}?\bfull\s+refund\b", re.IGNORECASE),
