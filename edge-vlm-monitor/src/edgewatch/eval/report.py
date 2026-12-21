@@ -25,6 +25,7 @@ DERIVED_NOTE = "derived from per-candidate predictions"
 BASE_PREFIX = ("ft-", "base-")  # fine-tuned label ft-500m is compared with base label base-500m
 DEFAULT_EDGE = {"label": "ft-500m", "quant": "Q4_K_M", "input": "crop", "tiled": False}
 DEFAULT_GPU = {"label": "gpu-7b"}
+SPLIT_KEYS = ("prompt_ms", "predicted_ms")  # llama-server timings: encode (prompt + image) vs decode
 
 
 # ---------- small helpers ----------
@@ -245,6 +246,7 @@ def _load_bench(runs: Path, skips: Skips) -> dict:
         row = {"file": p.name, "model": b.get("model"), "label": b.get("model_label") or "unlabelled",
                "labelled": bool(b.get("model_label") and b.get("quant")), "quant": b.get("quant"),
                "host": b.get("host"), "base_url": b.get("base_url"), "bucket": where, "date": _mtime(p),
+               "server_timings": b.get("server_timings") if isinstance(b.get("server_timings"), dict) else {},
                "pi": m if where == "pi" else None, "laptop": m if where == "laptop" else None}
         rows.append(row)
         if where == "unattributed":
@@ -333,7 +335,18 @@ def _derived_events(groups, cands, gt, dataset_of) -> list[dict]:
     return out
 
 
-def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips) -> list[dict]:
+def _alert_latency(mode: str, used: list[tuple[str, list[Event]]]) -> list[dict]:
+    """p50/p95 of `timings.total_ms` over alerts, by `decided_by` and by where the run was measured."""
+    vals: dict[tuple[str, str], list[float]] = {}
+    for where, evs in used:
+        for e in evs:
+            ms = e.timings.get("total_ms")
+            if e.alert and ms is not None:
+                vals.setdefault((e.decided_by, where), []).append(float(ms))
+    return [{"mode": mode, "decided_by": k[0], "bucket": k[1], **_lat_stats(v)} for k, v in sorted(vals.items())]
+
+
+def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips) -> tuple[list[dict], list[dict]]:
     per_mode: dict[str, dict[tuple, tuple]] = {"cascade": {}, "edge-only": {}, "unknown mode": {}}
     run_rows: dict[str, list[dict]] = {"cascade": [], "edge-only": [], "unknown mode": []}
     for rj in sorted((runs / "e2e").glob("*/run.json")):
@@ -357,7 +370,9 @@ def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips
             mode = "unknown mode"
         key = (dataset_of.get(meta["clip_id"], "unknown"), meta["clip_id"])
         alerts = [e for e in evs if e.alert]
+        edge_url = meta["edge"].get("base_url") if isinstance(meta.get("edge"), dict) else None
         row = {"run": rj.parent.name, "mode": mode, "clip_id": meta["clip_id"], "date": meta.get("date"), "host": meta.get("host"),
+               "bucket": bucket(meta.get("host"), edge_url),
                "n_events": len(evs), "n_alerts": len(alerts),
                "unverified": sum(e.decided_by == "unverified" for e in alerts),
                "overflow": sum(e.decided_by == "overflow" for e in alerts), "superseded": False}
@@ -369,8 +384,9 @@ def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips
         else:
             row["superseded"] = True
         run_rows[mode].append(row)
-    out = []
+    out, latency = [], []
     for mode, used in per_mode.items():
+        latency += _alert_latency(mode, [(v[2]["bucket"], v[1]) for v in used.values()])
         if not run_rows[mode]:
             if mode != "unknown mode":
                 out.append({"mode": mode, "status": NOT_RUN})
@@ -382,7 +398,7 @@ def _e2e(runs: Path, gt: list[GtEvent], dataset_of: dict[str, str], skips: Skips
                     "duplicates": m["duplicates"], "unverified": sum(r["unverified"] for r in run_rows[mode] if not r["superseded"]),
                     "overflow": sum(r["overflow"] for r in run_rows[mode] if not r["superseded"]),
                     **_metric_cells(m, len(events_by_clip))})
-    return out
+    return out, latency
 
 
 # ---------- ablations ----------
@@ -476,11 +492,12 @@ def build_report(runs_dir, out_md, out_json, data_dir="data/work", cascade_edge:
 
     edge_want = dict(DEFAULT_EDGE, label=cascade_edge)
     gpu_want = dict(DEFAULT_GPU, label=cascade_gpu)
+    e2e, e2e_latency = _e2e(runs, gt, dataset_of, skips)
     rep = {
         "caveat": {"n_gt_events": len(gt), "n_scenes": len({g.scene_id for g in gt}), "n_candidates": len(cands)},
         "per_candidate": {"rows": groups if (groups and cands) else [], "status": "ok" if (groups and cands) else NOT_RUN},
         "watcher_recall": _watcher_recall(recall),
-        "per_event": {"e2e": _e2e(runs, gt, dataset_of, skips),
+        "per_event": {"e2e": e2e, "e2e_latency": e2e_latency,
                       "derived": _derived_events(groups, cands, gt, dataset_of) if groups and gt and cands else []},
         "cascade": _cascade(groups, cands, edge_want, gpu_want),
         "bench": bench,
@@ -525,6 +542,10 @@ def _table(head: list[str], rows: list[list[str]]) -> list[str]:
     out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     out += ["| " + " | ".join(r) + " |" for r in rows]
     return out + [""]
+
+
+def _timing(v) -> str:
+    return "not recorded" if not isinstance(v, (int, float)) or isinstance(v, bool) else f"{v:.1f}"
 
 
 def _lat_cell(s: dict | None) -> str:
@@ -574,6 +595,15 @@ def render_md(rep: dict) -> str:
     if run_rows:
         L += ["### Per run", ""] + _table(["run", "mode", "clip", "date", "alerts", "unverified", "overflow", "note"], run_rows)
     L += ["Event cells: n is clips scored, pos is GT events. GPU-only has no e2e mode, so its row is derived.", ""]
+    L += ["### Alert latency end to end (with and without escalation)", "",
+          "`timings.total_ms` of each alert: from the watcher handing the candidate over to the final decision "
+          "(queue wait included). Where: the run's host and edge server, by the Pi rule.", ""]
+    lat = rep["per_event"]["e2e_latency"]
+    if not lat:
+        L += [NOT_RUN, ""]
+    else:
+        L += _table(["mode", "decided_by", "where", "latency"],
+                    [[r["mode"], r["decided_by"], r["bucket"], _lat_cell(r)] for r in lat])
     L += ["## Watcher recall", ""]
     wr = rep["watcher_recall"]
     if wr["status"] != "ok":
@@ -626,11 +656,15 @@ def render_md(rep: dict) -> str:
         def side(m, k):
             return NOT_RUN if m is None else _num(m[k], 1)
         L += _table(["bench", "label / quant", "Pi p50 ms", "Pi p95 ms", "Pi RSS MB", "Pi power W",
-                     "laptop p50 ms", "laptop p95 ms", "laptop RSS MB", "laptop power W", "n"],
+                     "laptop p50 ms", "laptop p95 ms", "laptop RSS MB", "laptop power W",
+                     "server prompt_ms (median)", "server predicted_ms (median)", "n"],
                     [[r["file"], f"{r['label']} {r['quant'] or ''}".strip() if r["labelled"] else f"unlabelled ({r['model']})", side(r["pi"], "p50"), side(r["pi"], "p95"), side(r["pi"], "rss_mb"),
                       side(r["pi"], "power_w"), side(r["laptop"], "p50"), side(r["laptop"], "p95"),
                       side(r["laptop"], "rss_mb"), side(r["laptop"], "power_w"),
+                      *[_timing(r["server_timings"].get(k)) for k in SPLIT_KEYS],
                       str((r["pi"] or r["laptop"] or {}).get("n", "-"))] for r in br])
+        L += ["Server split from llama-server `timings`: `prompt_ms` is prompt + image encode, "
+              "`predicted_ms` is decode (median over the bench requests).", ""]
         if rep["bench"]["unattributed"]:
             L += ["**unattributed (remote server)**: the client host cannot be attributed to the server, so these are never Pi numbers.", ""]
             L += _table(["bench", "model", "base_url", "p50 ms", "p95 ms", "RSS MB", "power W"],

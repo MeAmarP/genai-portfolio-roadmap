@@ -322,3 +322,31 @@ def test_watcher_recall_has_wilson_ci(tmp_path):
     d = rep["watcher_recall"]["datasets"]["abodaX"]
     assert [round(x, 3) for x in d["recall_ci"]] == [0.237, 0.763]
     assert "| abodaX | 0.50 [0.24, 0.76] | 5 | 10 |" in md
+
+
+def test_e2e_alert_latency_by_decided_by_and_bucket(tmp_path):
+    make_data(tmp_path / "data")
+    runs = tmp_path / "runs"
+    cand = {"id": "c0:0", "clip_id": "c0", "t": 40.0, "box": {"x": 10, "y": 10, "w": 20, "h": 20}, "frame_index": 0}
+    evs = [{"candidate": cand, "alert": True, "decided_by": "edge", "timings": {"total_ms": ms}} for ms in (100.0, 200.0, 300.0)]
+    evs += [{"candidate": cand, "alert": True, "decided_by": "escalated", "timings": {"total_ms": 900.0}},
+            {"candidate": cand, "alert": False, "decided_by": "edge", "timings": {"total_ms": 5.0}},  # not an alert
+            {"candidate": cand, "alert": True, "decided_by": "edge", "timings": {}}]  # no total_ms
+    (runs / "e2e" / "a").mkdir(parents=True)
+    (runs / "e2e" / "a" / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
+    write_json(runs / "e2e" / "a" / "run.json", {"clip_id": "c0", "gpu": {"model": "g", "base_url": REMOTE}, "host": PI,
+                                                  "edge": {"model": "e", "base_url": LOCAL}, "date": "2026-12-01"})
+    md, rep = run_report(tmp_path)
+    lat = {(r["mode"], r["decided_by"], r["bucket"]): r for r in rep["per_event"]["e2e_latency"]}
+    assert lat[("cascade", "edge", "pi")]["n"] == 3 and lat[("cascade", "edge", "pi")]["p50"] == 200.0
+    assert lat[("cascade", "escalated", "pi")]["p95"] == 900.0
+    assert "| cascade | escalated | pi | p50 900.0 / p95 900.0 ms (n=1) |" in md
+
+
+def test_bench_table_has_server_timing_split(tmp_path):
+    make_data(tmp_path / "data")
+    add_bench(tmp_path / "runs", "pi", server_timings={"prompt_ms": 610.0, "predicted_ms": 140.5, "prompt_n": 900})
+    md, rep = run_report(tmp_path)
+    row = rep["bench"]["rows"][0]
+    assert row["server_timings"]["prompt_ms"] == 610.0
+    assert "server prompt_ms (median)" in md and "| 610.0 | 140.5 |" in md
