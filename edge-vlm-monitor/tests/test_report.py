@@ -201,6 +201,7 @@ def test_ablation_and_cascade_and_plot(tmp_path):
     assert (runs / "quality_vs_speed.png").exists()
     assert rep["plot"]["points"][0]["x_pi_p50_ms"] == 300.0
     assert [p["name"] for p in rep["plot"]["points"]] == ["ft-500m Q4_K_M crop single"]
+    assert "same model label and quantisation" in md and "does not record the quantisation" not in md
     crop_vs_full = rep["ablations"][0]
     assert crop_vs_full["pairs"][0]["delta_f1"] is None  # full is incomplete
     # gpu latency was served remotely: never a Pi number

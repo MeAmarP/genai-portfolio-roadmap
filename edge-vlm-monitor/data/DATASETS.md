@@ -33,7 +33,7 @@ Source: http://changedetection.net. No event times are published. Event time = s
 run, ending at the last ROI frame, in which the largest moving (255) component of the last frame stays
 >= 50% filled; box = that component. Frame rate assumed 30 fps; `temporalROI.txt` = "first last", 1-based.
 Only videos in the allowlist `CDNET_ALLOWLIST = ["abandonedBox"]` (overridable via `cdnet_videos`) are used;
-other videos in the category have no left-behind object. **Output needs manual review: eyeball each box against
+other videos in the category are not annotated as abandoned-object events (unverified). **Output needs manual review: eyeball each box against
 the frames.** `time_basis` is always `assumed_fps`. The last-frame component may include a person if one is still present.
 
 ## avss2007 — optional

@@ -727,5 +727,6 @@ def render_md(rep: dict) -> str:
         L += [f"`quality_vs_speed.png`: {NOT_RUN} (needs a Pi bench and a per-candidate F1 for the same model label).", ""]
     else:
         L += [f"![quality vs speed]({rep['plot']['file']})", "",
-              "x is the Pi p50 latency per model label (bench does not record the quantisation); y is per-candidate F1.", ""]
+              "x is the Pi p50 bench latency for the same model label and quantisation (crop, single rows only); "
+              "y is per-candidate F1.", ""]
     return "\n".join(L)

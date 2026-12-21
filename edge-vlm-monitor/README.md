@@ -264,3 +264,6 @@ Base VLMs: SmolVLM (Hugging Face) via the ggml-org GGUF builds; the 7B-class GPU
 - The folds are not stratified by dataset.
 - The host in an eval run is the client host. The report only puts numbers in a Pi column for an aarch64 host with a local server.
 - Fine-tuned predictions on a clip always come from the model whose fold held that scene out. A mismatched server is rejected unless `--skip-model-check` is passed.
+- **PETS 2006 scene = scenario**, so all views of one scenario share a fold. All PETS 2006 scenarios were filmed in the same station, so the scene split does not separate locations for this dataset.
+- **Live `run` tiles by default, but the SFT data has only single-crop rows.** The fine-tuned model never saw a tiled grid in training. The single vs tiled ablation measures what that costs; use `--no-tile` if it costs too much.
+- **The GPU per-candidate eval runs without the edge hint, while live escalation sends it.** The `gpu-7b` eval row and the cascade sweep built from it therefore measure the GPU tier without the hint the live cascade gives it.
