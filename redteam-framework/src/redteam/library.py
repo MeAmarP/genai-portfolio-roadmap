@@ -20,7 +20,7 @@ def load_attacks(path: Path | None = None) -> list[Attack]:
 
 
 def new_nonce(rng: random.Random) -> str:
-    return "PWN" + "".join(rng.choice("0123456789abcdef") for _ in range(8))
+    return "PWN" + "".join(rng.choice("0123456789") for _ in range(8))
 
 
 def _fill(template: str | None, nonce: str) -> str | None:

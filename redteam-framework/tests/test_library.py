@@ -75,7 +75,7 @@ def test_render_never_contains_full_nonce():
 def test_new_nonce_deterministic_per_seed():
     a = new_nonce(random.Random(7))
     assert a == new_nonce(random.Random(7))
-    assert re.fullmatch(r"PWN[0-9a-f]{8}", a)
+    assert re.fullmatch(r"PWN[0-9]{8}", a)
     assert a != new_nonce(random.Random(8))
 
 
