@@ -1,0 +1,28 @@
+# Redistribution register. `unknown` is treated as forbidden (edgewatch.data.licenses).
+# checked_on 2026-12-21: the dataset sites were mostly unreachable from the build
+# machine, so nothing below is an explicit grant; re-verify before relying on it.
+datasets:
+  - name: pets2006
+    url: http://www.cvg.reading.ac.uk/PETS2006/data.html
+    terms_url: http://www.cvg.reading.ac.uk/PETS2006/data.html
+    terms_summary: Research use only per earlier checks; no redistribution grant found. Page not reachable on checked_on.
+    redistribution: unknown
+    checked_on: 2026-12-21
+  - name: aboda
+    url: https://github.com/kevinlin311tw/ABODA
+    terms_url: https://github.com/kevinlin311tw/ABODA
+    terms_summary: GitHub repository with no licence file or terms statement found.
+    redistribution: unknown
+    checked_on: 2026-12-21
+  - name: cdnet_iom
+    url: http://changedetection.net/
+    terms_url: http://changedetection.net/
+    terms_summary: Terms not retrievable on checked_on (site did not answer); no explicit redistribution grant seen.
+    redistribution: unknown
+    checked_on: 2026-12-21
+  - name: avss2007
+    url: https://webspace.eecs.qmul.ac.uk/andrea/avss2007_d.html
+    terms_url: https://webspace.eecs.qmul.ac.uk/andrea/avss2007_d.html
+    terms_summary: i-LIDS footage needs a Home Office licence; optional dataset, no redistribution.
+    redistribution: unknown
+    checked_on: 2026-12-21

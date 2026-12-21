@@ -8,6 +8,9 @@ import platform
 from pathlib import Path
 
 from edgewatch.config import Settings
+from edgewatch.data.adapters import DATASETS, convert
+from edgewatch.data.folds import make_folds
+from edgewatch.data.gt import write_gt
 from edgewatch.eventlog import EventLog
 from edgewatch.pipeline import run_source
 from edgewatch.vlm import VlmClient
@@ -57,6 +60,23 @@ def build_run_meta(settings: Settings, source, clip_id: str, full_frame: bool, t
     }
 
 
+def run_gt(raw: Path, out: Path, folds_path: Path) -> int:
+    settings = Settings.from_env()
+    events = []
+    for name in DATASETS:
+        if not (raw / name).is_dir():
+            print(f"{name}: not found under {raw}, skipped")
+            continue
+        found = convert(name, raw)
+        print(f"{name}: {len(found)} events, {len({e.scene_id for e in found})} scenes")
+        events += found
+    write_gt(out, events)
+    folds = make_folds([e.scene_id for e in events], settings.n_folds, settings.seed)
+    folds_path.parent.mkdir(parents=True, exist_ok=True)
+    folds_path.write_text(json.dumps(folds, indent=2, sort_keys=True), encoding="utf-8")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="edgewatch")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -69,7 +89,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-gpu", action="store_true")
     r.add_argument("--full-frame", action="store_true")
     r.add_argument("--no-tile", action="store_true")
+    g = sub.add_parser("gt", help="normalise dataset ground truth and make scene folds")
+    g.add_argument("--raw", default="data/raw")
+    g.add_argument("--out", default="data/work/gt.csv")
+    g.add_argument("--folds", default="data/work/folds.json")
     args = ap.parse_args(argv)
+    if args.cmd == "gt":
+        return run_gt(Path(args.raw), Path(args.out), Path(args.folds))
 
     settings = Settings.from_env()
     source: str | int = int(args.source) if args.source.isdigit() else args.source
